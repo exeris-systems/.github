@@ -73,6 +73,7 @@ def log(name, *docs):
 PLAN = {"parts": ["pr", "docs", "records"],
         "skipped": {"code-docs": "no Java, TypeScript, Python, YAML or shell file in the diff",
                     "code": "no source, script, workflow or build file in the diff",
+                    "security": "the repository has not turned on `security-review`",
                     "repo": "the repository passes no `repo-routine`"}}
 
 
@@ -94,7 +95,7 @@ def _():
     assert [f["part"] for f in agg["findings"]] == ["docs", "records"], agg["findings"]
     assert status(agg) == {"pr": "reviewed", "docs": "reviewed", "records": "reviewed",
                            "code-docs": "skipped", "code": "skipped",
-                           "repo": "skipped"}, agg["parts"]
+                           "security": "skipped", "repo": "skipped"}, agg["parts"]
     assert [p.get("decision") for p in agg["parts"][:3]] == ["PASS", "CONDITIONAL", "BLOCKED"]
 
 
@@ -117,6 +118,39 @@ def _():
     assert status(agg)["records"] == "missing", agg["parts"]
     assert "execution log" in [p for p in agg["parts"] if p["part"] == "records"][0]["reason"]
     assert agg["decision"] == "CONDITIONAL" and len(agg["findings"]) == 1, agg
+    assert validate(agg) == [], validate(agg)
+
+
+@case("a silent `security` run is unavailable, not missing, and the aggregate stays valid")
+def _():
+    plan = {"parts": ["pr", "security"],
+            "skipped": {p: "nothing for it in the diff" for p in ra.PARTS
+                        if p not in ("pr", "security")}}
+    stopped = os.path.join(TMP, "s-stopped.json")
+    with open(stopped, "w", encoding="utf-8") as fh:
+        json.dump([{"type": "result", "result": "The response was stopped."}], fh)
+    for logs in ({"pr": log("s-pr", verdict("pr"))},
+                 {"pr": log("s-pr", verdict("pr")), "security": stopped}):
+        agg = ra.aggregate(plan, logs, validate)
+        entry = [p for p in agg["parts"] if p["part"] == "security"][0]
+        assert entry["status"] == "unavailable" and len(entry["reason"]) > 10, entry
+        assert "decision" not in entry, entry
+        assert validate(agg) == [], validate(agg)
+    # The same silence from any other part is still `missing`.
+    agg = ra.aggregate(plan, {"security": log("s-sec", verdict("security"))}, validate)
+    assert status(agg)["pr"] == "missing", agg["parts"]
+
+
+@case("a `security` verdict counts like any other part's")
+def _():
+    plan = {"parts": ["pr", "security"],
+            "skipped": {p: "nothing for it in the diff" for p in ra.PARTS
+                        if p not in ("pr", "security")}}
+    agg = ra.aggregate(plan, {
+        "pr": log("t-pr", verdict("pr")),
+        "security": log("t-sec", verdict("security", "BLOCKED", [
+            finding("a bound no longer applies", "HARD BLOCK")]))}, validate)
+    assert agg["decision"] == "BLOCKED" and agg["findings"][0]["part"] == "security", agg
     assert validate(agg) == [], validate(agg)
 
 

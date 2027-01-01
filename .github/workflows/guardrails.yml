@@ -116,6 +116,10 @@ jobs:
       # Python, YAML and Markdown in every combination, which is what the plan has to get right.
       # With capture on, each part's run is its own row and its own stream.
       review-in-parts: true
+      # THE SECURITY PART, here first for the same reason. What a run of it costs, and how often the
+      # model provider stops one, is read off this repository's pull requests before another
+      # repository turns it on.
+      security-review: true
       l1-results: >-
         {"docs-lint": "${{ needs.docs.result }}",
          "commit-lint": "${{ needs.commits.result }}",

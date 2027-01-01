@@ -293,6 +293,24 @@ def standing_for(comments_json: str, agent: str, bot_login: str) -> tuple[str, s
     return found
 
 
+def last_decision(comments_json: str, agent: str, bot_login: str) -> str | None:
+    """The decision of this role's newest published REVIEW, whatever commit it covers, or None.
+
+    `standing_for` answers with the newest marker, and a notice that no review ran writes one too
+    (`NONE`, and `INVALID` for a refused verdict). Neither is a decision about the change, so
+    neither may hide the block that came before it.
+    """
+    found = None
+    for c in comments(comments_json):
+        if c.get("author") != bot_login:
+            continue
+        m = MARKER_RE.match(c["body"])
+        if (m and role(m.group(1)) == role(agent)
+                and m.group(2) in PASSING_DECISIONS | {"BLOCKED"}):
+            found = m.group(2)
+    return found
+
+
 def standing_verdicts(comments_json: str, exclude_agent: str, bot_login: str) -> dict[str, str]:
     """What every OTHER routine's published comment currently says, by role.
 
@@ -703,11 +721,16 @@ def provenance(args) -> list[str]:
 
 
 def compose_comment(verdict: dict, args, unrun: list[str], source: str,
-                    pin_problem: str = "") -> str:
-    """The published review: the verdict's own words, every `not-run` verbatim, then provenance."""
+                    pin_problem: str = "", held: bool = False) -> str:
+    """The published review: the verdict's own words, every `not-run` verbatim, then provenance.
+
+    `held` writes the MARKER as `BLOCKED` while the heading keeps the verdict's own decision. Every
+    later event reads its colour from the marker, so a block that only coloured this run would be
+    gone at the next label change.
+    """
     decision = verdict.get("decision", "?")
     agent = str(verdict.get("agent", "unknown"))
-    out = [marker(agent, str(decision), args.head_sha),
+    out = [marker(agent, "BLOCKED" if held else str(decision), args.head_sha),
            f"## Review — `{agent}` — **{decision}**", ""]
     label = verdict.get("decision_label")
     if label:
@@ -749,6 +772,16 @@ def compose_comment(verdict: dict, args, unrun: list[str], source: str,
                     f"{', '.join('`' + plain(m) + '`' for m in missing)}. The findings above are "
                     f"the other parts' and they stand, but the pull request has not been reviewed "
                     f"whole, so the required check is red whatever the decision says.", ""]
+        quiet = unavailable_parts(verdict)
+        if quiet:
+            out += [f"> No verdict came from {', '.join('`' + plain(q) + '`' for q in quiet)}, so "
+                    f"this review says nothing about what that part judges. That is not a pass of "
+                    f"it, and it does not refuse the merge on its own.", ""]
+    if held:
+        out += ["> The previous review of this pull request was BLOCKED, and a part that may have "
+                "raised the block did not report this time. Silence does not clear a block: the "
+                "required check stays red until that part reports or a person reviews this "
+                "commit.", ""]
     # Three fields the schema carries and the comment dropped. A review that writes a non-blocking
     # nit, or names what must be re-checked before merge, or says another role has to look, had all
     # of it discarded between the verdict and the page a human reads — so the reader saw "No
@@ -803,6 +836,12 @@ def missing_parts(verdict: dict) -> list[str]:
     """
     return [str(p.get("part")) for p in verdict.get("parts") or []
             if isinstance(p, dict) and p.get("status") == "missing"]
+
+
+def unavailable_parts(verdict: dict) -> list[str]:
+    """Advisory parts that were run and left no verdict (`review_plan.ADVISORY`)."""
+    return [str(p.get("part")) for p in verdict.get("parts") or []
+            if isinstance(p, dict) and p.get("status") == "unavailable"]
 
 
 def blocking_findings(verdict: dict) -> list[str]:
@@ -1340,16 +1379,22 @@ def cmd_plan(args) -> int:
         mapping = json.load(fh)
     current = current_labels(args)
     standing = {}
+    previous = None
     if args.comments and os.path.exists(args.comments):
         with open(args.comments, encoding="utf-8") as fh:
-            standing = standing_verdicts(fh.read(), str(verdict.get("agent", "")),
-                                         args.bot_login)
+            dump = fh.read()
+        standing = standing_verdicts(dump, str(verdict.get("agent", "")), args.bot_login)
+        previous = last_decision(dump, str(verdict.get("agent", "")), args.bot_login)
     add, remove = plan_labels(verdict, mapping, current, standing)
     # A part that did not report cannot say its debt is paid: retiring `doc-debt` because the part
     # that raises it produced nothing would be a label asserting a review nobody made.
     incomplete = missing_parts(verdict)
-    if incomplete:
+    quiet = unavailable_parts(verdict)
+    if incomplete or quiet:
         remove = []
+    # An advisory part's silence does not refuse a merge, and it does not clear a block either: the
+    # block may have been that part's. Only a run in which it reports, or a person, answers it.
+    held = bool(quiet) and previous == "BLOCKED" and human_review(args) is None
     plan["standing"] = standing
     # Extends the routine's list, never replaces it. A caller naming its own gate meant to add
     # one; silently dropping the three the routine makes mandatory is the opposite of what a
@@ -1359,7 +1404,7 @@ def cmd_plan(args) -> int:
 
     plan["labels_add"] = add
     plan["labels_remove"] = remove
-    plan["comment"] = compose_comment(verdict, args, unrun, source, args.pin_problem)
+    plan["comment"] = compose_comment(verdict, args, unrun, source, args.pin_problem, held)
     decision = verdict.get("decision")
     # A BLOCKED verdict published by THIS run is newer than any approval already on the pull
     # request, so an approval does not answer it — `human_review`'s rule for a block that landed
@@ -1387,12 +1432,18 @@ def cmd_plan(args) -> int:
                              else "a finding as blocking")
                           + f" ({', '.join(at[:3])}) — a finding that blocks blocks, whatever the "
                           f"decision beside it says")
+    elif held:
+        plan["reason"] = (f"the previous review was BLOCKED and "
+                          + ", ".join(f"`{q}`" for q in quiet)
+                          + " produced no verdict this time — silence does not clear a block")
     elif unrun:
         plan["reason"] = ("the verdict rests on a mandatory gate that did not run: "
                           + ", ".join(unrun))
     else:
         plan["conclusion"] = "green"
-        plan["reason"] = f"the verdict is {decision} and every mandatory gate reported"
+        plan["reason"] = (f"the verdict is {decision} and every mandatory gate reported"
+                          + (f"; {', '.join(f'`{q}`' for q in quiet)} produced no verdict, and "
+                             f"this says nothing about it" if quiet else ""))
     return finish(plan, args)
 
 

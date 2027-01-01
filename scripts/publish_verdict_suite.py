@@ -1710,6 +1710,60 @@ def main() -> int:
         assert gate(tmp, p) != 0
         assert "A part of this review produced no verdict: `docs`" in p["comment"], p["comment"]
 
+    def quiet(**over):
+        return verdict(parts=[{"part": "pr", "status": "reviewed", "decision": "PASS"},
+                              {"part": "security", "status": "unavailable",
+                               "reason": "the part's run carries no fenced `json` verdict"}],
+                       **over)
+
+    @case("an unavailable advisory part leaves the colour to the others, and the comment names it")
+    def _(tmp):
+        p = run(root, tmp, verdict_doc=quiet(), head_sha="b" * 40)
+        assert p["conclusion"] == "green", p
+        assert "`security` produced no verdict" in p["reason"], p["reason"]
+        assert "- `security`: unavailable" in p["comment"], p["comment"]
+        assert "not a pass of it" in p["comment"], p["comment"]
+        assert "decision=PASS" in p["comment"].splitlines()[0], p["comment"]
+        # It changes nothing for a part that is missing beside it.
+        v = quiet()
+        v["parts"][0] = {"part": "pr", "status": "missing", "reason": "no log"}
+        assert run(root, tmp, verdict_doc=v)["conclusion"] == "red"
+
+    @case("silence does not clear a block, on this run or on the event after it")
+    def _(tmp):
+        # The block covered an older commit, and a notice that no review ran came after it.
+        before = [by_bot(marker_line("BLOCKED", sha="a" * 40), 2),
+                  by_bot(marker_line("NONE", sha="a" * 40), 3)]
+        p = run(root, tmp, verdict_doc=quiet(), head_sha="b" * 40, comments=before,
+                current="hard-block")
+        assert p["conclusion"] == "red" and "does not clear" in p["reason"], p
+        assert p["labels_remove"] == [], p
+        assert gate(tmp, p) != 0
+        first = p["comment"].splitlines()[0]
+        assert "decision=BLOCKED" in first and "b" * 40 in first, first
+        # The label change the publication causes reads the marker, and stays red.
+        p = run(root, tmp, skip_kind="bot-event", outcome="skipped", head_sha="b" * 40,
+                comments=[by_bot(p["comment"], 2)])
+        assert p["conclusion"] == "red", p
+
+    @case("the block is answered by the part reporting, or by a person")
+    def _(tmp):
+        before = [by_bot(marker_line("BLOCKED", sha="a" * 40), 2)]
+        whole = quiet()
+        whole["parts"][1] = {"part": "security", "status": "reviewed", "decision": "PASS"}
+        p = run(root, tmp, verdict_doc=whole, head_sha="b" * 40, comments=before,
+                current="hard-block")
+        assert p["conclusion"] == "green" and p["labels_remove"] == ["hard-block"], p
+        approval = [{"user": {"login": "arkstack", "type": "User"}, "state": "APPROVED",
+                     "commit_id": "b" * 40, "submitted_at": "2026-09-20T10:00:00Z"}]
+        p = run(root, tmp, verdict_doc=quiet(), head_sha="b" * 40, comments=before,
+                reviews=approval)
+        assert p["conclusion"] == "green", p
+        # An earlier PASS holds nothing.
+        p = run(root, tmp, verdict_doc=quiet(), head_sha="b" * 40,
+                comments=[by_bot(marker_line("PASS", sha="a" * 40), 2)])
+        assert p["conclusion"] == "green", p
+
     @case("an incomplete review adds what it found and retires nothing it could not have judged")
     def _(tmp):
         v = parted("reviewed", "missing", "reviewed", "skipped", "skipped",

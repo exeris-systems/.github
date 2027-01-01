@@ -1,5 +1,5 @@
 # Reusable: run the L2 review on a pull request — ADR-085 §J.33, ADR-087 §B. Whole or in parts
-# (`pr`, `docs`, `records`, `code-docs`, `code`, `repo`), composed into one verdict.
+# (`pr`, `docs`, `records`, `code-docs`, `code`, `security`, `repo`), composed into one verdict.
 #
 # THE REQUIRED CHECK IS `review / verdict`, when the caller's job is called `review`. A check is
 # named `<caller job> / <job>`, one segment for each workflow the run passes through, so the name
@@ -114,6 +114,16 @@ on:
           as one leg named `all`. On, a plan reads the changed files and runs `pr` always, `repo`
           when there is an extension, and each other part only where its files are in the diff.
           With capture on, each part's run is its own run record.
+      security-review:
+        type: boolean
+        default: false
+        description: >-
+          Whether the routine's `security` part runs, with `review-in-parts` on and where the diff
+          has source, script, workflow or build files. OFF by default: it is one more model run per
+          review. Its findings count like any other part's, a blocking one included. Its silence
+          does not: security analysis can be stopped by the model provider, so a run that leaves no
+          verdict is reported as `unavailable` and does not by itself make the check red — unless
+          the previous review was BLOCKED, which only a verdict or a person clears.
       mandatory-gates:
         type: string
         default: ""
@@ -182,6 +192,7 @@ jobs:
           PR_REPO: ${{ github.repository }}
           IN_PARTS: ${{ inputs.review-in-parts }}
           ROUTINE: ${{ inputs.repo-routine }}
+          SECURITY: ${{ inputs.security-review }}
         run: |
           set -euo pipefail
           if [ "$IN_PARTS" != "true" ]; then
@@ -190,7 +201,8 @@ jobs:
             exit 0
           fi
           gh api --paginate "repos/$PR_REPO/pulls/$PR_NUMBER/files" --jq '.[].filename' > files.txt
-          python3 .guardrails/scripts/review_plan.py --files files.txt --repo-routine "$ROUTINE"
+          python3 .guardrails/scripts/review_plan.py --files files.txt --repo-routine "$ROUTINE" \
+            --security-review "$SECURITY"
 
   produce:
     needs: plan
@@ -562,7 +574,8 @@ jobs:
 
           PART: ${{ matrix.part }}
 
-          Where PART is `all`, apply the whole routine. Otherwise apply only the part PART names:
+          Where PART is `all`, apply the whole routine except the `security` part, which runs only
+          as a run of its own. Otherwise apply only the part PART names:
           the routine's `## Part` section of that name, or, for `repo`, the REPOSITORY EXTENSION
           below and nothing else. The other parts are judged by runs of their own, and a finding
           about one of them here is a finding reported twice. Every part reads the routine's
@@ -610,8 +623,8 @@ jobs:
           names.
 
           The routine's steps are grouped into parts, and each part names the files it applies to:
-          `docs`, `records`, `code-docs` and `code` apply to the files in this diff that they name
-          and to no others; where the diff has none, they find nothing and you say nothing about
+          `docs`, `records`, `code-docs`, `code` and `security` apply to the files in this diff
+          that they name and to no others; where the diff has none, they find nothing and you say nothing about
           them. That is not a reason to skip the review. The `pr` part judges the pull request's
           BODY against its diff, its commits and its compatibility claim, and it applies to every
           pull request whatever it changes — the routine is Step 1b of the review router, whose

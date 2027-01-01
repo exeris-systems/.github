@@ -45,7 +45,8 @@ def parts(files, routine=""):
 def _():
     got = rp.plan(["scripts/x.txt"], "")
     assert got["parts"] == ["pr"], got
-    assert set(got["skipped"]) == {"docs", "records", "code-docs", "code", "repo"}, got
+    assert set(got["skipped"]) == {"docs", "records", "code-docs", "code", "security",
+                                   "repo"}, got
 
 
 @case("every part is either run or skipped with a reason, never both and never neither")
@@ -149,6 +150,43 @@ def _():
     assert "vendored" not in rp.plan(["x.txt"], "")["skipped"]["docs"]
 
 
+@case("`security` runs only where a repository turned it on, and says so where it did not")
+def _():
+    off = rp.plan(["core/src/main/java/A.java"], "")
+    assert "security" not in off["parts"], off
+    assert "security-review" in off["skipped"]["security"], off
+    on = rp.plan(["core/src/main/java/A.java"], "", security=True)
+    assert on["parts"] == ["pr", "code-docs", "code", "security"], on
+    # Turned on, it still needs a file it judges.
+    for f in ("README.md", "core/src/test/java/ATest.java", "src/app/generated/model.ts"):
+        got = rp.plan([f], "", security=True)
+        assert "security" not in got["parts"], (f, got)
+        assert "outside tests" in got["skipped"]["security"], got
+    # A workflow and a build file are its subject, and so is a directory merely named `test`.
+    for f in (".github/workflows/w.yml", "pom.xml", "src/test-support/A.java"):
+        assert "security" in rp.plan([f], "", security=True)["parts"], f
+
+
+@case("only `security` is advisory: every other part's silence still refuses the merge")
+def _():
+    assert rp.ADVISORY == {"security"}, rp.ADVISORY
+
+
+@case("the command line turns `security` on, and its default is off")
+def _():
+    with tempfile.TemporaryDirectory() as tmp:
+        files = os.path.join(tmp, "files.txt")
+        with open(files, "w", encoding="utf-8") as fh:
+            fh.write("a.py\n")
+        for extra, expected in (([], False), (["--security-review", "false"], False),
+                                (["--security-review", "true"], True)):
+            env = {k: v for k, v in os.environ.items() if k != "GITHUB_OUTPUT"}
+            out = subprocess.run([sys.executable, os.path.join(HERE, "review_plan.py"), "--files",
+                                  files, *extra], check=True, capture_output=True, text=True,
+                                 env=env)
+            assert ("security" in json.loads(out.stdout)["parts"]) is expected, (extra, out.stdout)
+
+
 @case("the command line writes the matrix and the reasons to GITHUB_OUTPUT")
 def _():
     with tempfile.TemporaryDirectory() as tmp:
@@ -162,7 +200,7 @@ def _():
                         "--out", plan_path], check=True, env=env, capture_output=True)
         lines = dict(line.split("=", 1) for line in open(out, encoding="utf-8").read().splitlines())
         assert json.loads(lines["parts"]) == ["pr", "docs", "code-docs", "code"], lines
-        assert set(json.loads(lines["skipped"])) == {"records", "repo"}, lines
+        assert set(json.loads(lines["skipped"])) == {"records", "security", "repo"}, lines
         assert json.load(open(plan_path, encoding="utf-8"))["parts"] == ["pr", "docs", "code-docs",
                                                                          "code"]
 

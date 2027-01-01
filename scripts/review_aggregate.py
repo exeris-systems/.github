@@ -11,7 +11,9 @@ the same role and the same schema:
   outranks a pass and a pass outranks `not-run`: a part that could not see a gate says nothing
   against one that did.
 - `parts` says what each part came to: `reviewed` with its decision, `skipped` with the plan's
-  reason, or `missing` with the reason no verdict was taken from its run.
+  reason, or `missing` with the reason no verdict was taken from its run. A part in
+  `review_plan.ADVISORY` is `unavailable` where another would be `missing`: the comment names it,
+  and its silence alone does not make the aggregate incomplete.
 
 A part the plan ran and that left no verdict satisfying the schema is `missing`, never dropped,
 and so is a part the plan does not name at all. The
@@ -34,7 +36,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 if HERE not in sys.path:
     sys.path.insert(0, HERE)
 from publish_verdict import execution_verdicts, schema_errors  # noqa: E402
-from review_plan import PARTS  # noqa: E402
+from review_plan import ADVISORY, PARTS  # noqa: E402
 
 AGENT = "exeris-org-reviewer"
 SEVERITY = {"PASS": 0, "CONDITIONAL": 1, "BLOCKED": 2}
@@ -119,7 +121,8 @@ def aggregate(plan: dict, logs: dict[str, str], validate) -> dict | None:
             continue
         verdict, why = part_verdict(part, logs.get(part), validate)
         if verdict is None:
-            parts.append({"part": part, "status": "missing", "reason": why})
+            parts.append({"part": part, "reason": why,
+                          "status": "unavailable" if part in ADVISORY else "missing"})
             continue
         reviewed.append((part, verdict))
         parts.append({"part": part, "status": "reviewed", "decision": verdict["decision"]})
@@ -186,6 +189,10 @@ def main(argv: list[str] | None = None) -> int:
                f"{len(missing)} missing" + (f" ({', '.join(missing)})" if missing else "")
                + (f"; decision {verdict['decision']}" if verdict else "; no verdict written"))
     print(summary)
+    for p in (verdict or {}).get("parts", []):
+        if p["status"] == "unavailable":
+            print(f"::warning title=review_aggregate::the `{p['part']}` part ran and left no "
+                  f"verdict: {p['reason']}")
     return 0
 
 
