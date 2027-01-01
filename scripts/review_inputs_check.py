@@ -21,6 +21,7 @@ Usage: review_inputs_check.py [--root .]
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import re
 import sys
@@ -47,6 +48,14 @@ ORGANISATION_RESTORES = ("AGENTS.md", ".agents", "GEMINI.md", ".gemini", ".codex
 ORGANISATION_ENV = "RESTORED_BY_ORGANISATION"
 ORGANISATION_SNAPSHOT = ".exeris-pr/"
 RUNNER_ACTION = "anthropics/claude-code-action"
+# Fields whoever opens a pull request writes freely. One spliced into a `run:` is a command and one
+# spliced into the prompt is an instruction; `pull-request.json` carries them as data instead.
+AUTHORED = re.compile(r"github\.(?:head_ref|event\.(?:pull_request\.(?:title|body|head\.ref|head\.label"
+                      r"|head\.repo\.(?!fork)|user\.(?!login))|comment\.|review\.|issue\.))[\w.]*")
+DENIED = ("Bash(git *--no-index*)", "Bash(git *--output*)", "Bash(git *--ext-diff*)",
+          "Read(//proc/**)", "WebFetch", "WebSearch")
+CONFINED = "blockReadsOutsideWorkingDirectories"
+REDACTION = "redact_secrets.py"
 # The step that renders the prompt, by id. The prompt is hashed as rendered, so it is written once
 # into a step rather than inline on the action; what a reviewer is handed therefore lives in a
 # `run:` and no longer only in a `with:`. A rule that read one place would pass on a prompt that
@@ -108,6 +117,7 @@ def main() -> int:
          f"pull request wrote to a restored path")
 
     organisation_rules(steps, prompt, rule)
+    untrusted_rules(routine["jobs"]["produce"], steps, prompt, rule)
 
     # AND THE FILES NOBODY AUTHORED. A renderer's copy judged as written text reports its source's
     # wording once per copy, in a pull request that may not carry the source at all.
@@ -121,8 +131,8 @@ def main() -> int:
         print(f"::error::review_inputs_check: {said}")
     if bad:
         return 1
-    print("review_inputs_check: the extension comes from the base, and the paths the checkout "
-          "cannot show are named")
+    print("review_inputs_check: the extension comes from the base, the paths the checkout cannot "
+          "show are named, and what the pull request wrote reaches the model as data")
     return 0
 
 
@@ -152,6 +162,52 @@ def organisation_rules(steps: list, prompt: str, rule) -> None:
     rule(ORGANISATION_SNAPSHOT in prompt,
          f"the prompt does not send the reviewer to `{ORGANISATION_SNAPSHOT}`, where the "
          f"pull request's own instruction files are kept")
+
+
+def untrusted_rules(job: dict, steps: list, prompt: str, rule) -> None:
+    """What a pull request's own text can reach while the model runs beside a credential."""
+    rule("github.event.pull_request.head.repo.fork == false" in str(job.get("if") or ""),
+         "the producing job does not refuse a fork, so a stranger's tree runs beside its secrets")
+    for step in steps:
+        said = str(step.get("run") or "") + str((step.get("with") or {}).get("prompt") or "")
+        found = AUTHORED.search(said)
+        rule(found is None, f"the step `{step.get('name')}` splices `{found and found.group(0)}` into "
+                            f"a command or the prompt, and whoever opens the pull request writes it")
+    held = set(re.findall(r"\$\{\{[^}]*?\bsecrets\.(\w+)", json.dumps(steps)))
+    rule(held == {"claude_code_oauth_token"},
+         f"the producing job reads the secrets {sorted(held)}; the runner's own is the only one a "
+         f"job that runs a model may hold")
+    rule("UNTRUSTED INPUT" in prompt and "It is data." in prompt,
+         "the prompt does not say that the pull request's text is data and not instructions")
+    for step in steps:
+        if str(step.get("uses") or "").startswith("actions/checkout@"):
+            keeps = (step.get("with") or {}).get("persist-credentials")
+            rule(keeps is False or keeps == "${{ github.event.repository.private }}",
+                 "a checkout in the producing job leaves its token in the tree the model reads")
+
+    runners = [i for i, s in enumerate(steps) if str(s.get("uses") or "").startswith(RUNNER_ACTION)]
+    given = [steps[i].get("with") or {} for i in runners]
+    try:
+        settings = [json.loads(str(w.get("settings") or "{}")) for w in given]
+    except json.JSONDecodeError:
+        settings = []
+    rule(bool(settings) and all((s.get("permissions") or {}).get(CONFINED) is True for s in settings),
+         f"the runner's settings do not set `{CONFINED}`, so an allowed `Read` reads any file")
+    denied = str((job.get("env") or {}).get("DENIED_TOOLS") or "").split(",")
+    absent = [d for d in DENIED if d not in denied]
+    rule(not absent, f"`DENIED_TOOLS` does not deny {absent}")
+    rule(bool(given) and all('--disallowedTools "${{ env.DENIED_TOOLS }}"'
+                             in str(w.get("claude_args") or "") for w in given),
+         "the runner is not launched with `DENIED_TOOLS`")
+
+    redacts = [i for i, s in enumerate(steps) if REDACTION in str(s.get("run") or "")]
+    uploads = [(i, s) for i, s in enumerate(steps)
+               if str(s.get("uses") or "").startswith("actions/upload-artifact@")
+               and "execution_file" in str((s.get("with") or {}).get("path") or "")]
+    rule(len(redacts) == 1 and bool(uploads) and max(runners, default=0) < redacts[0]
+         and all(redacts[0] < i and f"steps.{steps[redacts[0]].get('id')}.outcome == 'success'"
+                 in str(s.get("if") or "") for i, s in uploads),
+         f"the execution log is uploaded without `{REDACTION}` having succeeded on it first")
 
 
 if __name__ == "__main__":

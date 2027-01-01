@@ -38,6 +38,9 @@ import os
 import re
 import sys
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from redact_secrets import redact  # noqa: E402
+
 # The gates the routine reads before it reviews, and the ones a verdict may not rest on as `not-run`.
 # `docs-guardrails-review.md` names them; this default mirrors that sentence and `--mandatory`
 # overrides it for a repository whose caller runs more.
@@ -143,8 +146,11 @@ def plain(value) -> str:
 
     The pipe is escaped because these values land in a Markdown table, and one pipe in a finding
     turns a five-column row into seven, dropping the `fix` into a cell GitHub truncates.
+
+    A credential-shaped string goes too. A review is asked never to write one, and the text it was
+    asked about was written by someone else.
     """
-    return (str(value if value is not None else "")
+    return (redact(str(value if value is not None else ""))[0]
             .replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
             .replace("|", "\\|"))
 
@@ -451,7 +457,9 @@ def execution_verdicts(path: str) -> list[dict]:
     # `verdict.json` — kept in the order the run produced them, so the newest is still last.
     said: list[str | dict] = []
     for ev in events:
-        if not isinstance(ev, dict):
+        # A `user` turn is what the runner was HANDED: the prompt, and every file and diff a tool
+        # returned. A verdict found there is the pull request's own text, not the reviewer's.
+        if not isinstance(ev, dict) or ev.get("type") == "user":
             continue
         message = ev.get("message")
         for part in (message.get("content") if isinstance(message, dict) else None) or []:
