@@ -65,6 +65,11 @@ from redact_secrets import redact  # noqa: E402
 # earns; everything else — `NONE`, and anything a later schema adds — is refused by absence, because
 # the alternative is a list that has to be kept in step with an enum it does not own.
 PASSING_DECISIONS = frozenset({"PASS", "CONDITIONAL"})
+# What the marker says of a verdict that was published and did not pass the check: a part missing, a
+# mandatory gate that did not run, a pin that does not match. The heading keeps the verdict's own
+# decision. A word of its own rather than `NONE`, because a notice that no review ran is matched by
+# `NONE` and would be written over the findings this comment carries.
+REFUSED = "REFUSED"
 ABOUT_THE_PULL_REQUEST = frozenset({"fork", "draft"})
 # `draft-or-bot` is deliberately in NEITHER set. A caller pinned before the split still sends it,
 # and an unrecognised kind hands the colour to the standing verdict — which is the safe half of
@@ -729,16 +734,17 @@ def provenance(args) -> list[str]:
 
 
 def compose_comment(verdict: dict, args, unrun: list[str], source: str,
-                    pin_problem: str = "", held: bool = False) -> str:
+                    pin_problem: str = "", held: bool = False, standing: str = "") -> str:
     """The published review: the verdict's own words, every `not-run` verbatim, then provenance.
 
-    `held` writes the MARKER as `BLOCKED` while the heading keeps the verdict's own decision. Every
-    later event reads its colour from the marker, so a block that only coloured this run would be
-    gone at the next label change.
+    `standing` is what the MARKER says, where that is not the verdict's own decision: the heading
+    keeps the decision. Every later event reads its colour from the marker, so a red that only
+    coloured this run would be gone at the next label change. `held` says that an earlier block is
+    the reason.
     """
     decision = verdict.get("decision", "?")
     agent = str(verdict.get("agent", "unknown"))
-    out = [marker(agent, "BLOCKED" if held else str(decision), args.head_sha),
+    out = [marker(agent, standing or str(decision), args.head_sha),
            f"## Review — `{agent}` — **{decision}**", ""]
     label = verdict.get("decision_label")
     if label:
@@ -1077,6 +1083,9 @@ def standing_decision(plan: dict, args) -> None:
                           f"describe it")
     elif standing[0] == "BLOCKED":
         plan["reason"] = "the standing verdict is BLOCKED and nothing has been reviewed since"
+    elif standing[0] == REFUSED:
+        plan["reason"] = ("the standing review did not pass the check, for the reason its comment "
+                          "gives, and nothing has been reviewed since")
     elif standing[0] not in PASSING_DECISIONS:
         # `NONE` above all. The publication writes that marker precisely when NO review ran — gates
         # red, verdict unreadable, runner produced nothing — and a later run was reading it back as
@@ -1419,7 +1428,6 @@ def cmd_plan(args) -> int:
 
     plan["labels_add"] = add
     plan["labels_remove"] = remove
-    plan["comment"] = compose_comment(verdict, args, unrun, source, args.pin_problem, held)
     decision = verdict.get("decision")
     # A BLOCKED verdict published by THIS run is newer than any approval already on the pull
     # request, so an approval does not answer it — `human_review`'s rule for a block that landed
@@ -1459,6 +1467,14 @@ def cmd_plan(args) -> int:
         plan["reason"] = (f"the verdict is {decision} and every mandatory gate reported"
                           + (f"; {', '.join(f'`{q}`' for q in quiet)} produced no verdict, and "
                              f"this says nothing about it" if quiet else ""))
+    # Composed last, because the marker is the one thing later runs read and it may not say more
+    # than this run concluded. A block is kept as one: a finding marked blocking is a block whatever
+    # the decision beside it says, and a part that did not report cannot answer an earlier block.
+    says = str(decision)
+    if plan["conclusion"] != "green" and decision != "BLOCKED":
+        blocks = held or blocking_findings(verdict) or (incomplete and previous == "BLOCKED")
+        says = "BLOCKED" if blocks else REFUSED
+    plan["comment"] = compose_comment(verdict, args, unrun, source, args.pin_problem, held, says)
     return finish(plan, args)
 
 
