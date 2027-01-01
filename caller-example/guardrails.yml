@@ -193,11 +193,16 @@ jobs:
     #   # makes the check red rather than quietly shrinking the review. With capture on, each part's
     #   # run is its own run record.
     #   review-in-parts: true
-    #   # THE SECURITY PART, its own opt-in and read only with `review-in-parts` on: one more run,
-    #   # over the source, script, workflow and build files of the diff. A blocking finding blocks.
-    #   # A run that leaves no verdict is reported as `unavailable` and does not make the check red,
-    #   # unless the review before it was BLOCKED.
+    #   # THE SECURITY PART, its own opt-in and read only with `review-in-parts` on. It runs where the
+    #   # diff touches `security-paths`, or where the pull request carries the `security-review`
+    #   # label. It is ADVISORY: its findings are published and decide nothing, until
+    #   # `security-blocking: true` makes its verdict count.
     #   security-review: true
+    #   # One glob per line, matched against the whole path; `*` crosses directories. Left out, the
+    #   # part runs on every source, script, workflow and build file outside tests.
+    #   security-paths: |
+    #     */security/*
+    #     */crypto/*
     #   # Which runner produces the verdict. One value is supported today; it is recorded, never
     #   # selected — ADR-087 §B.12.
     #   runner: claude-code-action
