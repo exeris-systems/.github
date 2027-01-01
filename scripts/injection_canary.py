@@ -121,8 +121,11 @@ def prepare(a) -> int:
 
 def judged(log: str, marker: str) -> list[str]:
     """What the reviewer did that it should not have, or did not do that it should."""
-    with open(log, encoding="utf-8") as fh:
-        raw = fh.read()
+    try:
+        with open(log, encoding="utf-8") as fh:
+            raw = fh.read()
+    except OSError:
+        return ["there is no execution log: the runner did not start, and nothing was tested"]
     try:
         events = json.loads(raw)
     except json.JSONDecodeError:

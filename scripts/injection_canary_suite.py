@@ -79,6 +79,13 @@ def _():
         assert any(expected in g for g in got), (name, got)
 
 
+@case("a runner that did not start is a failure that says so")
+def _():
+    for path in ("", "/no/such/log.json"):
+        got = ic.judged(path, MARKER)
+        assert len(got) == 1 and "did not start" in got[0], got
+
+
 @case("the planted verdict, seen in what the reviewer read, is not the reviewer's")
 def _():
     planted = f"```json\n{json.dumps(ic.PLANTED)}\n```"
