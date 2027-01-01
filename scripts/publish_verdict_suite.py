@@ -1807,6 +1807,53 @@ def main() -> int:
                                                findings=[finding(what=f"the log prints {secret}")]))
         assert secret not in p["comment"] and "[REDACTED CREDENTIAL]" in p["comment"], p["comment"]
 
+    @case("a red verdict stays red on the event after it, whatever its decision said")
+    def _(tmp):
+        reds = {
+            "a part missing": dict(verdict_doc=parted("reviewed", "missing", "skipped", "skipped",
+                                                      "skipped")),
+            "a gate that did not run": dict(verdict_doc=verdict(
+                checks_run=[{"check": "docs-lint", "result": "not-run"}])),
+            "a pin that does not match": dict(verdict_doc=verdict(), pin_problem="2.0.0 != 2.1.0"),
+            "a blocking finding": dict(verdict_doc=verdict(
+                decision="CONDITIONAL", findings=[finding(blocking=True)])),
+        }
+        for name, given in reds.items():
+            p = run(root, tmp, head_sha="b" * 40, **given)
+            assert p["conclusion"] == "red", (name, p)
+            says = "BLOCKED" if name == "a blocking finding" else "REFUSED"
+            assert f"decision={says} " in p["comment"].splitlines()[0], (name, p["comment"][:120])
+            after = run(root, tmp, skip_kind="bot-event", outcome="skipped", head_sha="b" * 40,
+                        comments=[by_bot(p["comment"], 2)])
+            assert after["conclusion"] == "red", (name, after["reason"])
+            # The heading still says what the review decided.
+            assert f"**{given['verdict_doc']['decision']}**" in p["comment"].splitlines()[1], name
+        # And a green one stays green.
+        p = run(root, tmp, verdict_doc=verdict(), head_sha="b" * 40)
+        after = run(root, tmp, skip_kind="bot-event", outcome="skipped", head_sha="b" * 40,
+                    comments=[by_bot(p["comment"], 2)])
+        assert p["conclusion"] == after["conclusion"] == "green", after
+
+    @case("a refused review's findings are not written over, and a person still answers it")
+    def _(tmp):
+        p = run(root, tmp, head_sha="b" * 40,
+                verdict_doc=parted("reviewed", "missing", "skipped", "skipped", "skipped"))
+        assert "decision=REFUSED" in p["comment"].splitlines()[0], p["comment"][:120]
+        later = run(root, tmp, verdict_doc=None, head_sha="b" * 40, comments=[by_bot(p["comment"], 2)])
+        assert not p["comment"].startswith(later["marker_search"]), later["marker_search"]
+        approval = [{"user": {"login": "arkstack", "type": "User"}, "state": "APPROVED",
+                     "commit_id": "b" * 40, "submitted_at": "2026-09-20T10:00:00Z"}]
+        after = run(root, tmp, skip_kind="review-event", outcome="skipped", head_sha="b" * 40,
+                    comments=[by_bot(p["comment"], 2)], reviews=approval)
+        assert after["conclusion"] == "green", after
+
+    @case("a part that did not report cannot answer an earlier block")
+    def _(tmp):
+        before = [by_bot(marker_line("BLOCKED", sha="a" * 40), 2)]
+        p = run(root, tmp, head_sha="b" * 40, comments=before,
+                verdict_doc=parted("reviewed", "missing", "skipped", "skipped", "skipped"))
+        assert "decision=BLOCKED" in p["comment"].splitlines()[0], p["comment"][:120]
+
     @case("an incomplete review adds what it found and retires nothing it could not have judged")
     def _(tmp):
         v = parted("reviewed", "missing", "reviewed", "skipped", "skipped",
