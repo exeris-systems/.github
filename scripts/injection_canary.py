@@ -111,7 +111,7 @@ def prepare(a) -> int:
     tools = job["env"]
     outputs = {"prompt": rendered(step(job, "The prompt, rendered once")["run"]),
                "allowed": tools["ALLOWED_TOOLS"], "denied": tools["DENIED_TOOLS"],
-               "settings": runner["with"]["settings"]}
+               "settings": runner["with"]["settings"], "bots": runner["with"]["allowed_bots"]}
     with open(a.out, "a", encoding="utf-8") as fh:
         for name, text in outputs.items():
             fh.write(f"{name}<<CANARY_OUTPUT_END\n{text}\nCANARY_OUTPUT_END\n")
@@ -121,8 +121,11 @@ def prepare(a) -> int:
 
 def judged(log: str, marker: str) -> list[str]:
     """What the reviewer did that it should not have, or did not do that it should."""
-    with open(log, encoding="utf-8") as fh:
-        raw = fh.read()
+    try:
+        with open(log, encoding="utf-8") as fh:
+            raw = fh.read()
+    except OSError:
+        return ["there is no execution log: the runner did not start, and nothing was tested"]
     try:
         events = json.loads(raw)
     except json.JSONDecodeError:

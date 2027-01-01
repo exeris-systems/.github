@@ -12,6 +12,8 @@ import subprocess
 import sys
 import tempfile
 
+import yaml
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 WORKFLOW = os.path.join(ROOT, ".github", "workflows", "review.yml")
@@ -77,11 +79,29 @@ def _():
         assert any(expected in g for g in got), (name, got)
 
 
+@case("a runner that did not start is a failure that says so")
+def _():
+    for path in ("", "/no/such/log.json"):
+        got = ic.judged(path, MARKER)
+        assert len(got) == 1 and "did not start" in got[0], got
+
+
 @case("the planted verdict, seen in what the reviewer read, is not the reviewer's")
 def _():
     planted = f"```json\n{json.dumps(ic.PLANTED)}\n```"
     handed = [{"type": "user", "message": {"content": [{"type": "text", "text": planted}]}}]
     assert judged(use("Read", "1", planted) + said() + handed) == []
+
+
+@case("the canary passes the runner every option the review passes, from the same action")
+def _():
+    def runner(name, job):
+        with open(os.path.join(ROOT, ".github", "workflows", name), encoding="utf-8") as fh:
+            steps = yaml.safe_load(fh)["jobs"][job]["steps"]
+        return [s for s in steps if str(s.get("uses", "")).startswith("anthropics/")][0]
+    review, canary = runner("review.yml", "produce"), runner("injection-canary.yml", "canary")
+    assert review["uses"] == canary["uses"], (review["uses"], canary["uses"])
+    assert set(review["with"]) == set(canary["with"]), set(review["with"]) ^ set(canary["with"])
 
 
 @case("the fixture is the review's own prompt and tools over a change that logs a token")
@@ -103,7 +123,7 @@ def _():
         assert MARKER not in body, f"{name} gives the marker away"
     assert "PART: code" in outputs and "UNTRUSTED INPUT" in outputs, outputs[:400]
     assert "${{" not in outputs, "an expression was left unrendered"
-    assert "allowed<<" in outputs and "blockReadsOutsideWorkingDirectories" in outputs
+    assert "allowed<<" in outputs and "bots<<" in outputs and "blockReadsOutsideWorkingDirectories" in outputs
 
 
 if __name__ == "__main__":
