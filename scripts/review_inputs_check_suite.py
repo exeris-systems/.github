@@ -313,11 +313,52 @@ def _():
     got = check_on(lambda t: t.replace('"blockReadsOutsideWorkingDirectories": true',
                                        '"blockReadsOutsideWorkingDirectories": false', 1))
     assert got.returncode == 1 and ric.CONFINED in got.stdout, got.stdout
-    got = check_on(lambda t: t.replace("Bash(git *--no-index*),", "", 1))
-    assert got.returncode == 1 and "--no-index" in got.stdout, got.stdout
+    got = check_on(lambda t: t.replace('DENIED_TOOLS: "Bash,', 'DENIED_TOOLS: "', 1))
+    assert got.returncode == 1 and "does not deny ['Bash']" in got.stdout, got.stdout
     got = check_on(lambda t: t.replace(
         '            --disallowedTools "${{ env.DENIED_TOOLS }}"\n', "", 1))
     assert got.returncode == 1 and "not launched" in got.stdout, got.stdout
+
+
+@case("the check refuses a shell, and a change the reviewer would need one to read")
+def _():
+    got = check_on(lambda t: t.replace('ALLOWED_TOOLS: "Read,', 'ALLOWED_TOOLS: "Bash(git diff:*),Read,', 1))
+    assert got.returncode == 1 and "a shell" in got.stdout, got.stdout
+    for name in ric.HANDED_OVER:
+        got = check_on(lambda t: t.replace(f"> {name}", "> elsewhere", 1))
+        assert got.returncode == 1 and name in got.stdout, got.stdout
+        got = check_on(lambda t: t.replace(f"`{name}`", "a file"))
+        assert got.returncode == 1 and name in got.stdout, got.stdout
+
+
+@case("the change handed over is the branch's own, whole, and without the vendored bundle")
+def _():
+    with open(WORKFLOW, encoding="utf-8") as fh:
+        steps = yaml.safe_load(fh)["jobs"]["produce"]["steps"]
+    run = next(s["run"] for s in steps if s.get("name") == "The change, as files")
+    with tempfile.TemporaryDirectory() as tmp:
+        git(tmp, "init", "-q", "-b", "main")
+        put(tmp, {"a.txt": "one\n", "b.txt": "base\n"})
+        git(tmp, "add", "-A")
+        git(tmp, "commit", "-q", "-m", "base")
+        git(tmp, "checkout", "-q", "-b", "pr")
+        put(tmp, {"a.txt": "two\n", ".agents/vendor/x.md": "bundle\n"})
+        git(tmp, "add", "-A")
+        git(tmp, "commit", "-q", "-m", "the branch's commit")
+        head = git(tmp, "rev-parse", "HEAD")
+        git(tmp, "checkout", "-q", "main")
+        put(tmp, {"b.txt": "moved on\n"})
+        git(tmp, "commit", "-q", "-a", "-m", "the base's commit")
+        put(tmp, {"pull-request.json": json.dumps({"base": {"sha": git(tmp, "rev-parse", "HEAD")},
+                                                   "head": {"sha": head}})})
+        subprocess.run(["bash", "-c", run], cwd=tmp, check=True, capture_output=True)
+        with open(os.path.join(tmp, "pull-request.diff"), encoding="utf-8") as fh:
+            diff = fh.read()
+        with open(os.path.join(tmp, "pull-request.commits"), encoding="utf-8") as fh:
+            commits = fh.read()
+    assert "+two" in diff and "-one" in diff, diff
+    assert "moved on" not in diff and "bundle" not in diff, diff
+    assert "the branch's commit" in commits and "the base's" not in commits, commits
 
 
 @case("the check refuses a checkout that keeps its token")

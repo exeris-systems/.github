@@ -52,8 +52,9 @@ RUNNER_ACTION = "anthropics/claude-code-action"
 # spliced into the prompt is an instruction; `pull-request.json` carries them as data instead.
 AUTHORED = re.compile(r"github\.(?:head_ref|event\.(?:pull_request\.(?:title|body|head\.ref|head\.label"
                       r"|head\.repo\.(?!fork)|user\.(?!login))|comment\.|review\.|issue\.))[\w.]*")
-DENIED = ("Bash(git *--no-index*)", "Bash(git *--output*)", "Bash(git *--ext-diff*)",
-          "Read(//proc/**)", "WebFetch", "WebSearch")
+DENIED = ("Bash", "Read(//proc/**)", "WebFetch", "WebSearch")
+# What the reviewer would have asked a shell for, written by CI and named by the prompt.
+HANDED_OVER = ("pull-request.diff", "pull-request.commits")
 CONFINED = "blockReadsOutsideWorkingDirectories"
 REDACTION = "redact_secrets.py"
 # The step that renders the prompt, by id. The prompt is hashed as rendered, so it is written once
@@ -199,6 +200,14 @@ def untrusted_rules(job: dict, steps: list, prompt: str, rule) -> None:
     rule(bool(given) and all('--disallowedTools "${{ env.DENIED_TOOLS }}"'
                              in str(w.get("claude_args") or "") for w in given),
          "the runner is not launched with `DENIED_TOOLS`")
+
+    allowed = str((job.get("env") or {}).get("ALLOWED_TOOLS") or "")
+    rule("Bash" not in allowed, "`ALLOWED_TOOLS` gives the reviewer a shell")
+    shell = "\n".join(str(s.get("run") or "") for s in steps if str(s.get("id") or "") != PROMPT_STEP)
+    for name in HANDED_OVER:
+        rule(re.search(r">\s*" + re.escape(name), shell) is not None and f"`{name}`" in prompt,
+             f"`{name}` is not both written by a step and named by the prompt, and the reviewer has "
+             f"no shell to get it with")
 
     redacts = [i for i, s in enumerate(steps) if REDACTION in str(s.get("run") or "")]
     uploads = [(i, s) for i, s in enumerate(steps)

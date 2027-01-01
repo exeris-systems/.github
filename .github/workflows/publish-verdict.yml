@@ -286,22 +286,22 @@ jobs:
       # `refs/remotes/pull/N/merge`, which is the pull request proposing to change it. Everything
       # this file says about being judged by the rule in force depends on this line.
       - name: Fetch the contract (exeris-systems/.github@main)
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { repository: exeris-systems/.github, ref: main, path: .guardrails }
       - name: The SHA the contract was read at
         id: contract
         run: echo "sha=$(git -C .guardrails rev-parse HEAD)" >> "$GITHUB_OUTPUT"
       - name: Check the reviewed repository's agent tree out
         id: caller
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { path: caller, sparse-checkout: .agents, sparse-checkout-cone-mode: false }
         continue-on-error: true
-      - uses: actions/setup-python@v7
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with: { python-version: "3.14" }
       - run: pip install --quiet pyyaml jsonschema referencing
       - name: The verdict the producing job left, if it left one
         if: ${{ inputs.verdict-artifact != '' }}
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: ${{ inputs.verdict-artifact }}
           path: produced
@@ -311,7 +311,7 @@ jobs:
       # has already published.
       - name: The runner's execution log, if it exposed one
         if: ${{ inputs.execution-artifact != '' }}
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: ${{ inputs.execution-artifact }}
           path: execution
@@ -362,7 +362,7 @@ jobs:
       - name: Mint the exeris-bot token
         id: bot
         if: ${{ steps.identity.outputs.have == 'true' }}
-        uses: actions/create-github-app-token@v3
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
         with:
           app-id: ${{ secrets.exeris_bot_app_id }}
           private-key: ${{ secrets.exeris_bot_private_key }}
@@ -676,9 +676,9 @@ jobs:
       # decides what a row about this pull request says, and read from the branch a pull request
       # could write its own measurement.
       - name: Fetch the contract (exeris-systems/.github@main)
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { repository: exeris-systems/.github, ref: main, path: .guardrails }
-      - uses: actions/setup-python@v7
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with: { python-version: "3.14" }
       # The row is checked against the record schema here, before it is committed anywhere, which
       # is the half of the inbox's gate that needs a Draft 2020-12 validator.
@@ -690,7 +690,7 @@ jobs:
       # environment once, so no later step can mix one run's artefact with another's digests.
       - name: The surface of this leg's run, as its produce leg left it
         if: ${{ matrix.part != '' }}
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: l2-surface-${{ github.event.pull_request.number }}-${{ matrix.part }}
           path: surface
@@ -757,7 +757,7 @@ jobs:
           echo "artifact=$(jq -r '.artifact // ""' "$doc")" >> "$GITHUB_OUTPUT"
       - name: The runner's execution log, if the produce job uploaded one
         if: ${{ steps.run.outputs.artifact != '' }}
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: ${{ steps.run.outputs.artifact }}
           path: execution-log
@@ -808,7 +808,7 @@ jobs:
       - name: Mint the exeris-inbox token
         id: inbox
         if: ${{ steps.identity.outputs.have == 'true' && steps.stream.outputs.log != '' }}
-        uses: actions/create-github-app-token@v3
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
         with:
           app-id: ${{ secrets.exeris_inbox_app_id }}
           private-key: ${{ secrets.exeris_inbox_private_key }}
@@ -824,7 +824,7 @@ jobs:
       # repository holds records and tooling, so the whole history is small.
       - name: The row contract and its derivations
         if: ${{ steps.inbox.outputs.token != '' }}
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: ${{ inputs.execution-repository }}
           ref: main
@@ -1067,7 +1067,7 @@ jobs:
       # it was assembled, so the defect can be read rather than guessed at from a message.
       - name: Keep the refused row where it can be read
         if: ${{ steps.assemble.outputs.state == 'refused' }}
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: l2-row-${{ github.event.pull_request.number }}${{ matrix.part != '' && format('-{0}', matrix.part) || '' }}-invalid
           path: row.json
@@ -1078,7 +1078,7 @@ jobs:
       - name: Mint the exeris-bot token
         id: voice
         if: ${{ steps.assemble.outputs.state == 'refused' && steps.identity.outputs.voice == 'true' }}
-        uses: actions/create-github-app-token@v3
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
         with:
           app-id: ${{ secrets.exeris_bot_app_id }}
           private-key: ${{ secrets.exeris_bot_private_key }}

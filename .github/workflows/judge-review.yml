@@ -124,10 +124,10 @@ jobs:
       # request's tree: it decides what a record about this pull request says.
       - name: Fetch the contract (exeris-systems/.github@main)
         if: ${{ steps.identity.outputs.have == 'true' }}
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { repository: exeris-systems/.github, ref: main, path: .guardrails }
       - if: ${{ steps.identity.outputs.have == 'true' }}
-        uses: actions/setup-python@v7
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with: { python-version: "3.14" }
       # `referencing` beside `jsonschema` because the judgement schema states most of its fields as
       # `$ref`s into the run record's — one home per shape — and a validator built over the file
@@ -137,7 +137,7 @@ jobs:
       - name: Mint the exeris-inbox token
         id: inbox
         if: ${{ steps.identity.outputs.have == 'true' }}
-        uses: actions/create-github-app-token@v3
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
         with:
           app-id: ${{ secrets.exeris_inbox_app_id }}
           private-key: ${{ secrets.exeris_inbox_private_key }}
@@ -150,7 +150,7 @@ jobs:
       # it and a commit is pushed back, and a shallow history is refused by the receiving end.
       - name: The record contract and its derivations
         if: ${{ steps.inbox.outputs.token != '' }}
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: ${{ inputs.execution-repository }}
           ref: main
@@ -261,7 +261,7 @@ jobs:
       # from a message.
       - name: Keep the records that were not filed where they can be read
         if: ${{ steps.judge.outputs.kept-back != '' && steps.judge.outputs.kept-back != '0' }}
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: l2-judgement-${{ github.event.pull_request.number }}-unresolved
           path: unresolved-judgements
@@ -273,7 +273,7 @@ jobs:
         id: voice
         if: ${{ steps.judge.outputs.kept-back != '' && steps.judge.outputs.kept-back != '0'
                 && steps.identity.outputs.voice == 'true' }}
-        uses: actions/create-github-app-token@v3
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
         with:
           app-id: ${{ secrets.exeris_bot_app_id }}
           private-key: ${{ secrets.exeris_bot_private_key }}

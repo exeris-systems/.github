@@ -10,13 +10,13 @@ jobs:
     runs-on: ubuntu-latest
     if: ${{ !github.event.pull_request.draft }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { repository: exeris-systems/.github, path: .guardrails }
-      - uses: actions/setup-python@v7
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with: { python-version: "3.14" }
       - name: Did the PR touch docs/adr/**?
         id: adr
-        uses: tj-actions/changed-files@v47
+        uses: tj-actions/changed-files@24d32ffd492484c1d75e0c0b894501ddb9d30d62 # v47.0.0
         with:
           # Two layouts: repos with code keep ADRs under <repo>/docs/adr/, and exeris-docs, having
           # none, keeps them at the root (ADR-085 §A.1). The first pattern alone never matched the

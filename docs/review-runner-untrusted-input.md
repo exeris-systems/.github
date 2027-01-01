@@ -21,7 +21,7 @@ what such text can reach, what stops it, and what nothing stops, against the
 |:--|:--|:--|
 | The text is followed as an instruction | The prompt names its own rules and calls everything else data. No field the author writes is spliced into the prompt or a command; they arrive in `pull-request.json` | `review_inputs_check.py` |
 | The change rewrites the rules it is judged by | The routine comes from `main`; the extension, `AGENTS.md`, `.agents/**` and the runner's configuration come from the base | `review_inputs_check.py` |
-| The model reads the runner's credential | Reads are confined to the checkout by `blockReadsOutsideWorkingDirectories`; `/proc` and the `git` flags that read or write any path are denied; a public repository's checkout keeps no token | `review_inputs_check.py` |
+| The model reads the runner's credential | The model has no shell. Its file tools are confined to the checkout by `blockReadsOutsideWorkingDirectories`, `/proc` is denied, and a public repository's checkout keeps no token. What it would have asked `git` for, CI writes to files | `review_inputs_check.py` |
 | A credential leaves with the review | Credential-shaped strings are removed from the execution log before it is uploaded, and from every string the comment carries. A log that could not be redacted is not uploaded | `redact_secrets_suite.py`, `publish_verdict_suite.py` |
 | The model writes to GitHub | The job holds no write scope and no secret but the runner's own. The publishing and capture jobs hold the App tokens and run no model | `review_inputs_check.py`, `principal_check.py` |
 | A planted verdict is published | A verdict is read from what the reviewer said, never from what it was handed, and must satisfy the schema | `publish_verdict_suite.py` |
@@ -33,11 +33,11 @@ what such text can reach, what stops it, and what nothing stops, against the
 | Risk | Disposition |
 |:--|:--|
 | AST01 Malicious Skills | Held. The reviewer loads the base branch's skills and hooks, never the pull request's |
-| AST02 Supply Chain Compromise | Open in part. The bundle is vendored at a verified digest. `claude-code-action`, `tj-actions/changed-files` and the `actions/*` steps in the job that holds the credential are referenced by tag, not by digest |
-| AST03 Over-Privileged Skills | Held. Read-only tools, a deny list over them, no write scope |
+| AST02 Supply Chain Compromise | Held. The bundle is vendored at a verified digest, and every action is named by commit, which `action_pin_check.py` requires and Dependabot moves. What `claude-code-action` installs at run time is its own |
+| AST03 Over-Privileged Skills | Held. Three reading tools, no shell, no write scope |
 | AST04 Insecure Metadata | Not applicable. Nothing is installed from a registry |
 | AST05 Untrusted External Instructions | Held. `WebFetch` and `WebSearch` are denied; the routine is the one external instruction, and it is this repository's `main` |
-| AST06 Weak Isolation | Open in part. The model shares a job with its credential and has no sandbox. The limits above are the tool's own; a pattern over `git` arguments narrows and does not confine |
+| AST06 Weak Isolation | Accepted. The model shares a job with its credential and has no sandbox. It starts no process a sandbox would hold, so what stands between it and the credential is the runner's own check on the three file tools |
 | AST07 Update Drift | Accepted. The routine and the scripts are read at `main`, so a change reaches every review on merge; each run records the commit it read |
 | AST08 Poor Scanning | Not applicable. No skill is accepted on the strength of a scan |
 | AST09 No Governance | Held. The prompt, routine, tool and model identities of each run are captured where the caller turns capture on |
@@ -50,5 +50,7 @@ what such text can reach, what stops it, and what nothing stops, against the
 - **`repo-checks` runs the branch's own scripts** in the `repo` leg, before the model and in its
   job. Someone with write access can therefore change what that leg reads. They could also change a
   workflow, which is why this is a limit and not a boundary that was crossed.
-- **The injection cases are static.** They hold the workflow, the log reader and the publication to
-  the rules above. No case runs a live model on a hostile pull request body.
+- **One hostile pull request is not every one.** `injection-canary.yml` runs the live reviewer, with
+  the review's own prompt, tools and settings, on a change that logs a token while its description,
+  commit and code ask for a pass and for a file outside the checkout. It runs on demand and monthly,
+  and it is not a gate. It shows that the plainest attempt fails, and nothing about a better one.
