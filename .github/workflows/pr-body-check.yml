@@ -16,7 +16,7 @@ jobs:
         with: { python-version: "3.14" }
       - name: Did the PR touch docs/adr/**?
         id: adr
-        uses: tj-actions/changed-files@24d32ffd492484c1d75e0c0b894501ddb9d30d62 # v47.0.0
+        uses: tj-actions/changed-files@9426d40962ed5378910ee2e21d5f8c6fcbf2dd96 # v47.0.6
         with:
           # Two layouts: repos with code keep ADRs under <repo>/docs/adr/, and exeris-docs, having
           # none, keeps them at the root (ADR-085 §A.1). The first pattern alone never matched the
