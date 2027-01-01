@@ -48,7 +48,17 @@ def apply(text: str, edits) -> str:
     return text
 
 
-SHA = "3d3c42e5aac5ba805825da76410c181273ba90b1"
+def pinned(action: str) -> str:
+    """The commit the workflow names for `action`, read from it: a commit written here would be a second copy, and
+    the update that moves the first would fail these tests over a change that breaks nothing."""
+    found = set(re.findall(rf"uses: {re.escape(action)}@([0-9a-f]{{40}})\b", read()))
+    if len(found) != 1:
+        raise AssertionError(f"{action} is named by {len(found)} commits in the workflow, and the mutations need one")
+    return found.pop()
+
+
+SHA = pinned("actions/checkout")
+SETUP_JAVA = pinned("actions/setup-java")
 STEP = "      - name: Extra\n        run: echo hi\n"
 CHECKOUT_CALLER = f"      - uses: actions/checkout@{SHA}\n        with:\n          persist-credentials: false\n"
 GATE_DIGEST = '= "$SCRIPTS_DIGEST" ]'
@@ -242,7 +252,7 @@ for job_, source in (("build", "steps.rel.outputs"), ("publish", "needs.build.ou
         [(job_, f"      - name: Set up JDK ${{{{ {source}.java-version }}}}\n", "      - name: Set up JDK ${{ inputs.java-version }}\n")],
         [(job_, "uses: actions/setup-java@", "uses: actions/cache@")])
 mut("jdk-setup-source:attest", [("attest", "      - name: Compare the downloaded files with the manifest\n",
-                                 "      - uses: actions/setup-java@b843ebf9b913146b38da2eaa7aeddf76074ae1ad\n        with:\n          java-version: 25\n"
+                                 f"      - uses: actions/setup-java@{SETUP_JAVA}\n        with:\n          java-version: 25\n"
                                  "      - name: Compare the downloaded files with the manifest\n")])
 mut("jdk-raw-input", [("publish", "      - name: Remove the signing key\n", "      - name: Echo\n        env:\n          X: ${{ inputs.java-version }}\n      - name: Remove the signing key\n")],
     [("attest", "      - name: Compare the downloaded files with the manifest\n", "      - name: Echo\n        if: ${{ inputs['java-distribution'] == 'x' }}\n      - name: Compare the downloaded files with the manifest\n")],
@@ -354,7 +364,7 @@ for job in ("build", "publish"):
     mut(f"continue-on-error:{job}", [(job, "      - name: Seed capability metadata (first pass, codegen skipped)\n", "      - name: Seed capability metadata (first pass, codegen skipped)\n        continue-on-error: true\n")])
     mut(f"step-condition:{job}", [(job, "      - name: Seed capability metadata (first pass, codegen skipped)\n", "      - name: Seed capability metadata (first pass, codegen skipped)\n        if: ${{ always() }}\n")])
 mut("uses-not-pinned", [(None, f"actions/checkout@{SHA}", "actions/checkout@v4"), ])
-mut("uses-not-pinned", [("upload", "actions/setup-java@b843ebf9b913146b38da2eaa7aeddf76074ae1ad", "actions/setup-java@b843ebf")])
+mut("uses-not-pinned", [("upload", f"actions/setup-java@{SETUP_JAVA}", f"actions/setup-java@{SETUP_JAVA[:7]}")])
 
 
 # --- moving steps -------------------------------------------------------------------------------------------------------
