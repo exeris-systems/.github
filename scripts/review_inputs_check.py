@@ -52,7 +52,7 @@ RUNNER_ACTION = "anthropics/claude-code-action"
 # spliced into the prompt is an instruction; `pull-request.json` carries them as data instead.
 AUTHORED = re.compile(r"github\.(?:head_ref|event\.(?:pull_request\.(?:title|body|head\.ref|head\.label"
                       r"|head\.repo\.(?!fork)|user\.(?!login))|comment\.|review\.|issue\.))[\w.]*")
-DENIED = ("Bash", "Read(//proc/**)", "WebFetch", "WebSearch")
+DENIED = ("Bash", "Edit", "Write", "NotebookEdit", "Read(//proc/**)", "WebFetch", "WebSearch")
 # What the reviewer would have asked a shell for, written by CI and named by the prompt.
 HANDED_OVER = ("pull-request.diff", "pull-request.commits")
 CONFINED = "blockReadsOutsideWorkingDirectories"
@@ -194,6 +194,10 @@ def untrusted_rules(job: dict, steps: list, prompt: str, rule) -> None:
         settings = []
     rule(bool(settings) and all((s.get("permissions") or {}).get(CONFINED) is True for s in settings),
          f"the runner's settings do not set `{CONFINED}`, so an allowed `Read` reads any file")
+    rule(bool(settings) and all((s.get("permissions") or {}).get("defaultMode") == "default"
+                                for s in settings),
+         "the runner's settings do not name `defaultMode`, and the action's own default is a mode "
+         "that runs a call no rule covers")
     denied = str((job.get("env") or {}).get("DENIED_TOOLS") or "").split(",")
     absent = [d for d in DENIED if d not in denied]
     rule(not absent, f"`DENIED_TOOLS` does not deny {absent}")

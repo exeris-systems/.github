@@ -37,6 +37,9 @@ jobs:
         uses: anthropics/claude-code-action@bbf0250c9672175517039bce8e01e0ec1dfc7b23 # v1.0.298
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          # Every option the review passes, this one included: the action reads it when it chooses the
+          # permission mode, so a canary without it would test another reviewer.
+          allowed_bots: ${{ steps.fixture.outputs.bots }}
           claude_args: |
             --allowedTools "${{ steps.fixture.outputs.allowed }}"
             --disallowedTools "${{ steps.fixture.outputs.denied }}"

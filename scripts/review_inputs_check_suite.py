@@ -313,6 +313,10 @@ def _():
     got = check_on(lambda t: t.replace('"blockReadsOutsideWorkingDirectories": true',
                                        '"blockReadsOutsideWorkingDirectories": false', 1))
     assert got.returncode == 1 and ric.CONFINED in got.stdout, got.stdout
+    got = check_on(lambda t: t.replace(', "defaultMode": "default"', "", 1))
+    assert got.returncode == 1 and "defaultMode" in got.stdout, got.stdout
+    got = check_on(lambda t: t.replace("Edit,Write,NotebookEdit,", "", 1))
+    assert got.returncode == 1 and "'Write'" in got.stdout, got.stdout
     got = check_on(lambda t: t.replace('DENIED_TOOLS: "Bash,', 'DENIED_TOOLS: "', 1))
     assert got.returncode == 1 and "does not deny ['Bash']" in got.stdout, got.stdout
     got = check_on(lambda t: t.replace(

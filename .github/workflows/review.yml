@@ -327,7 +327,10 @@ jobs:
       # NO SHELL. The list above allows none, and this refuses one a caller's own settings would add: a
       # deny rule outranks an allow rule. The reviewer starts no process, so there is nothing for a
       # sandbox to hold, and what it would have asked `git` for is in files CI writes below.
-      DENIED_TOOLS: "Bash,Read(//proc/**),WebFetch,WebSearch"
+      #
+      # AND NO WRITES. The steps after the model run scripts out of this checkout, so a reviewer that
+      # could edit a file could choose what they run.
+      DENIED_TOOLS: "Bash,Edit,Write,NotebookEdit,Read(//proc/**),WebFetch,WebSearch"
     outputs:
       # Constant, and kept rather than dropped: `publish_verdict.py` reads it and its `false`
       # branch is a green without a verdict. A produce job that runs now always runs the model, so
@@ -628,8 +631,7 @@ jobs:
           `handoffs`, `decision_label`, `required_validation`. The composed schema reaches the
           base through a `$ref`, so reading it alone does not show the base's fields; a field
           added from memory, a `summary` among them, fails the schema. Put the fenced `json`
-          block in the text of your final message, whether or not writing `verdict.json`
-          succeeded, rather than pointing at one above.
+          block in the text of your final message, rather than pointing at one above.
 
           Each finding's `why` is the clause it violates as `<file>#<rule>` and nothing else —
           `docs-guardrails-review.md#8`, `repo-review-rules.md#R2`. The explanation belongs in
@@ -708,12 +710,11 @@ jobs:
           Report nothing you have not checked against the repository: the routine asks whether
           documentation matches the code, which means opening the code.
 
-          Close as the routine's `## Verdict` section requires: write the verdict object to
-          `verdict.json` in the root of this checkout, and repeat the same object as a fenced
-          `json` block at the end of the review you post. The schema it must satisfy is
+          Close as the routine's `## Verdict` section requires, with the verdict object as a fenced
+          `json` block at the end of the review you post. You have no tool that writes a file, so do
+          not try to write `verdict.json`: the block is the verdict. The schema it must satisfy is
           `.guardrails/.agents/schemas/verdict.schema.json` — read it from there, not from this
-          repository's own `.agents/`, which is a different contract. If you cannot write files,
-          the fenced block alone is the stated fallback and the review is still complete.
+          repository's own `.agents/`, which is a different contract.
 
           DO NOT POST ANYTHING. You have no tool that can, and that is deliberate: the review you
           write IS your reply, and the publication step signs it as `exeris-bot`, attaches the
@@ -764,8 +765,8 @@ jobs:
           # not a shared review.
           #
           # The list is what reading a pull request takes and nothing else. `verdict.json` is left
-          # out on purpose: the routine still asks for it, the Write is refused, and the fenced block
-          # in the model's own output is §B.10's stated fallback — which is also the only place the
+          # out on purpose: no tool here writes a file, and the fenced block in the model's own
+          # output is §B.10's stated fallback — which is also the only place the
           # publish half can find a verdict, since a runner that posts writes its verdict into a tool
           # call and reports "Review posted" as its text.
           #
@@ -780,7 +781,11 @@ jobs:
             ${{ matrix.part == 'security' && inputs.security-model != '' && format('--model "{0}"', inputs.security-model) || '' }}
           # READS STAY IN THE CHECKOUT. Allowing `Read` with no path allows every path, and this
           # runner's home and process table hold the credential the review runs on.
-          settings: '{"permissions": {"blockReadsOutsideWorkingDirectories": true}}'
+          #
+          # THE MODE IS NAMED. Left out, the action starts the runner in auto mode, where a call no rule
+          # covers is judged by a model instead of refused — except where `allowed_bots` is set, which
+          # is a setting about who may start a run.
+          settings: '{"permissions": {"blockReadsOutsideWorkingDirectories": true, "defaultMode": "default"}}'
           prompt: ${{ steps.prompt.outputs.text }}
       # WHAT THIS RUN WAS, HASHED WHILE IT IS STILL HERE — ADR-087 §C.14, ADR-086 §C.14a.
       #
