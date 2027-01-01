@@ -51,6 +51,10 @@ on:
         type: boolean
         default: false
         description: "Whether the routine runs as its parts, composed into one verdict"
+      security-review:
+        type: boolean
+        default: false
+        description: "Whether the routine's `security` part runs, in a review that runs as parts"
       mandatory-gates:
         type: string
         default: ""
@@ -91,6 +95,7 @@ jobs:
       repo-routine: ${{ inputs.repo-routine }}
       repo-checks: ${{ inputs.repo-checks }}
       review-in-parts: ${{ inputs.review-in-parts }}
+      security-review: ${{ inputs.security-review }}
       mandatory-gates: ${{ inputs.mandatory-gates }}
       capture: ${{ inputs.capture }}
     # Named rather than inherited: the repositories that call this file refuse `secrets: inherit`

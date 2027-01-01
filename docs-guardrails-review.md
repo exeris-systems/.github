@@ -37,14 +37,14 @@ The reverse case is the checkout showing less than the branch. The runner reads 
 
 ## Parts
 
-The steps are grouped into five parts. A part names the files it applies to and judges nothing
+The steps are grouped into six parts. A part names the files it applies to and judges nothing
 else: where the diff has none of them, the part finds nothing and says nothing. The `pr` part is the
 exception, because its subject is the pull request itself, and it applies to every pull request
 whatever it changes. Each rule keeps its number wherever it sits, so a finding cites
 `docs-guardrails-review.md#<n>` whichever part raised it. Two parts may apply to one file — an ADR
 is a page under `docs` and a record under `records`, a Java file has comments under `code-docs` and
 behaviour under `code` — and each judges it by its own rules. A repository's own extension, when it
-passes one, is a sixth part, `repo`, described under `## Repository extension`; like `pr`, it
+passes one, is a seventh part, `repo`, described under `## Repository extension`; like `pr`, it
 applies to every pull request of that repository.
 
 ## Part `pr` — the pull request, its commits and its compatibility claim (every pull request)
@@ -132,6 +132,21 @@ A finding here names the line and the input, state or sequence that makes it tru
 28. **Build and publication.** A build-file change that alters what consumers receive — a module entering or leaving the published set, a dependency's scope or version reaching them, a plugin or profile a gate depends on disabled, publication metadata removed — and that the body does not name → `[CONTRACT]`. A build that cannot succeed as written (a module that does not exist, a property nothing defines) → `[HARD BLOCK]`.
 29. **Risk.** A secret written into code, a log or an artefact; untrusted input reaching a shell, a query or a path unescaped; a workflow that runs pull-request content with secrets or write scope → `[HARD BLOCK]`. Shared mutable state touched without the guard its neighbours use, or a blocking call or per-call allocation added on a path the repository names hot → `[CONTRACT]`.
 30. **A change in behaviour has a test that fails without it.** None, or one that cannot fail on the defect it names — it asserts nothing the change affects, or it passes against the code before the change → `[CONTRACT]`. A change that alters no behaviour needs none, and saying so is enough.
+
+## Part `security` — what the change does to an attacker's position (the files `code` names, test sources excepted; opt-in)
+
+Runs only as a run of its own, where the repository sets `security-review: true`; the whole routine does not include it. It judges the **diff**: what this change opens, widens or stops checking. Rule 29 stays with `code`, and a finding it already states is not repeated here.
+
+A finding names the line, the input or event an outsider controls, the path from it to the line through callers the checkout has, and the guard that is absent. Look for that guard first — in the caller, the configuration default, the sibling class — because a finding whose guard exists is a false one. Describe the defect and its fix, and stop there: no working exploit, payload or reproduction recipe. The comment is public on a public repository, and the fix does not need one. What you cannot trace goes in `suggestions`, said as a question.
+
+A weakness that was there before this pull request and that it does not make worse is not a finding, and on a public repository it is not published in any form, `suggestions` included: write in `suggestions` only that a matter outside this diff needs a private report under `SECURITY.md`, with no location and no description.
+
+31. **Trust boundary.** The change lets data from outside — a request, a frame, a header, a token, a stored record, a broker message — decide something before it is validated, skips an authentication or authorisation step on a path that had one, or turns a failure to decide into a permit → `[HARD BLOCK]`.
+32. **Isolation.** State, a connection, a buffer or a context that belongs to one tenant, request or session can be read or written under another: a scope not bound, a pooled resource returned without its reset, a cache key without the owner → `[HARD BLOCK]`.
+33. **Resource limits.** An outsider can make the change allocate, queue, wait or retry without a bound, or a configured limit stops applying on one of the paths it names → `[CONTRACT]`; `[HARD BLOCK]` where no authentication stands before it.
+34. **Lengths and native memory.** A length, offset or count from outside is narrowed, added or multiplied without a range check; native memory is used after its owner released it, released twice, or not released on an error path → `[HARD BLOCK]`.
+35. **Credentials and cryptography.** A certificate, signature, hostname, algorithm or expiry check removed or made optional by default; a non-cryptographic random source for a secret; a secret or a token reaching a log, an event or an error message → `[HARD BLOCK]`.
+36. **Supply chain.** An action or a download no longer pinned to a digest, a permission or a secret handed to a job that did not have it, a release step that trusts what an unprivileged run wrote → `[CONTRACT]`.
 
 ## Repository extension
 A calling repository may add to this routine. It may not subtract from it. Two optional inputs carry the extension, and a repository that passes neither gets this routine and nothing else.

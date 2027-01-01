@@ -13,7 +13,8 @@ is the aggregate's job to hold the runs to it.
 
 The scopes below and the routine's headings are two copies of one list. The suite compares them.
 
-Usage: review_plan.py --files FILE [--repo-routine PATH] [--out plan.json]
+Usage: review_plan.py --files FILE [--repo-routine PATH]
+                      [--security-review true|false] [--out plan.json]
   FILE holds one changed path per line, as the pull request's files list names them. With
   GITHUB_OUTPUT set, `parts` (a JSON array, the matrix) and `skipped` (a JSON object) are written
   there as well.
@@ -28,7 +29,14 @@ import sys
 
 # The order is the order the aggregate reports parts in: the pull request first, then what it
 # changed, then the repository's own rules.
-PARTS = ("pr", "docs", "records", "code-docs", "code", "repo")
+PARTS = ("pr", "docs", "records", "code-docs", "code", "security", "repo")
+
+# Parts whose silence does not by itself refuse the merge. The security part asks a model for
+# security analysis, and the model provider may stop such a run for a reason no one here controls
+# and no re-run fixes; a required check that depended on it would be a wall. Its findings count like
+# any other part's: only the absence of a verdict is treated differently, and it is reported as
+# `unavailable`, never as `skipped` and never as a pass.
+ADVISORY = frozenset({"security"})
 
 CODE_SUFFIXES = (".java", ".ts", ".py", ".yml", ".yaml", ".sh")
 
@@ -65,6 +73,11 @@ def in_code(path: str) -> bool:
     return (path.endswith(SOURCE_SUFFIXES) or base in BUILD_FILES) and "generated" not in dirs
 
 
+def in_security(path: str) -> bool:
+    """What `code` judges, less Java and Kotlin test sources: nothing ships or listens there."""
+    return in_code(path) and "/src/test/" not in "/" + path
+
+
 # A bundle vendored whole at a pinned digest. Its content is the bundle repository's to judge, and a
 # pull request carrying it cannot fix a finding about it, so it counts for no part.
 VENDORED = ".agents/vendor/"
@@ -77,10 +90,12 @@ SCOPES = {
                                 "generated output in the diff"),
     "code": (in_code, "no source, script, workflow or build file outside generated output in the "
                       "diff"),
+    "security": (in_security, "no source, script, workflow or build file outside tests and "
+                              "generated output in the diff"),
 }
 
 
-def plan(files: list[str], repo_routine: str) -> dict:
+def plan(files: list[str], repo_routine: str, security: bool = False) -> dict:
     """`{"parts": [...], "skipped": {part: reason}}`, every part in exactly one of the two."""
     paths = [f.strip().removeprefix("./") for f in files if f.strip()]
     vendored = [p for p in paths if p.startswith(VENDORED)]
@@ -94,6 +109,8 @@ def plan(files: list[str], repo_routine: str) -> dict:
                 run.append(part)
             else:
                 skipped[part] = "the repository passes no `repo-routine`"
+        elif part == "security" and not security:
+            skipped[part] = "the repository has not turned on `security-review`"
         else:
             applies, reason = SCOPES[part]
             if any(applies(p) for p in paths):
@@ -110,10 +127,11 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--files", required=True)
     ap.add_argument("--repo-routine", default="")
+    ap.add_argument("--security-review", default="false", choices=("true", "false"))
     ap.add_argument("--out", default="")
     a = ap.parse_args(argv)
     with open(a.files, encoding="utf-8") as fh:
-        result = plan(fh.read().splitlines(), a.repo_routine)
+        result = plan(fh.read().splitlines(), a.repo_routine, a.security_review == "true")
     text = json.dumps(result, indent=2) + "\n"
     if a.out:
         with open(a.out, "w", encoding="utf-8") as fh:
