@@ -118,12 +118,34 @@ on:
         type: boolean
         default: false
         description: >-
-          Whether the routine's `security` part runs, with `review-in-parts` on and where the diff
-          has source, script, workflow or build files. OFF by default: it is one more model run per
-          review. Its findings count like any other part's, a blocking one included. Its silence
-          does not: security analysis can be stopped by the model provider, so a run that leaves no
-          verdict is reported as `unavailable` and does not by itself make the check red — unless
-          the previous review was BLOCKED, which only a verdict or a person clears.
+          Whether the routine's `security` part runs, with `review-in-parts` on. OFF by default: it
+          is one more model run per review. It runs where the diff touches `security-paths`, or
+          where the pull request carries the `security-review` label. ADVISORY until
+          `security-blocking` says otherwise: its findings are published and decide nothing. A run
+          that leaves no verdict, which a model provider can cause, is reported as `unavailable`
+          and does not by itself make the check red.
+      security-paths:
+        type: string
+        default: ""
+        description: >-
+          The security-sensitive paths of the calling repository, one glob per line, matched against
+          the whole path; `*` crosses directories. Empty means every source, script, workflow and
+          build file outside tests and generated output.
+      security-blocking:
+        type: boolean
+        default: false
+        description: >-
+          Whether the security part's verdict counts. OFF by default, and turned on by a repository
+          that has measured the part's false-positive rate on its own pull requests. On, a blocking
+          finding blocks, and after a BLOCKED review the part's silence does not clear the block.
+      security-model:
+        type: string
+        default: "opus"
+        description: >-
+          The model the security part runs on, as `claude --model` takes it. The other parts run on
+          the runner's default. `opus` and not `fable`, the more capable one: Anthropic documents
+          that security work on Fable often falls back to an older model, and that its usage can be
+          billed beyond the subscription without asking.
       mandatory-gates:
         type: string
         default: ""
@@ -193,6 +215,8 @@ jobs:
           IN_PARTS: ${{ inputs.review-in-parts }}
           ROUTINE: ${{ inputs.repo-routine }}
           SECURITY: ${{ inputs.security-review }}
+          SECURITY_PATHS: ${{ inputs.security-paths }}
+          LABELS: ${{ toJSON(github.event.pull_request.labels.*.name) }}
         run: |
           set -euo pipefail
           if [ "$IN_PARTS" != "true" ]; then
@@ -202,7 +226,7 @@ jobs:
           fi
           gh api --paginate "repos/$PR_REPO/pulls/$PR_NUMBER/files" --jq '.[].filename' > files.txt
           python3 .guardrails/scripts/review_plan.py --files files.txt --repo-routine "$ROUTINE" \
-            --security-review "$SECURITY"
+            --security-review "$SECURITY" --security-paths "$SECURITY_PATHS" --labels "$LABELS"
 
   produce:
     needs: plan
@@ -732,8 +756,12 @@ jobs:
           #
           # ONE STRING, READ TWICE. The list is the job's `ALLOWED_TOOLS`, and the surface step
           # hashes that same variable — so the launch and the digest cannot name different powers.
+          #
+          # THE SECURITY LEG NAMES ITS MODEL; every other leg runs on the runner's default. The name
+          # comes from the caller's workflow file, never from the pull request.
           claude_args: |
             --allowedTools "${{ env.ALLOWED_TOOLS }}"
+            ${{ matrix.part == 'security' && inputs.security-model != '' && format('--model "{0}"', inputs.security-model) || '' }}
           prompt: ${{ steps.prompt.outputs.text }}
       # WHAT THIS RUN WAS, HASHED WHILE IT IS STILL HERE — ADR-087 §C.14, ADR-086 §C.14a.
       #
@@ -957,6 +985,7 @@ jobs:
           PARTS: ${{ needs.plan.outputs.parts }}
           SKIPPED: ${{ needs.plan.outputs.skipped }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
+          SECURITY_BLOCKING: ${{ inputs.security-blocking }}
         run: |
           set -euo pipefail
           jq -n --argjson parts "$PARTS" --argjson skipped "$SKIPPED" \
@@ -966,6 +995,7 @@ jobs:
             log=$(find "logs/l2-execution-$PR_NUMBER-$part" -type f 2>/dev/null | head -1 || true)
             if [ -n "$log" ]; then args+=(--log "$part=$log"); fi
           done
+          if [ "$SECURITY_BLOCKING" != "true" ]; then args+=(--advise security); fi
           python3 .guardrails/scripts/review_aggregate.py --plan plan.json \
             --schema .guardrails/.agents/schemas/verdict.schema.json --out verdict.json \
             "${args[@]}"

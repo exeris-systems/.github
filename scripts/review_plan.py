@@ -14,7 +14,8 @@ is the aggregate's job to hold the runs to it.
 The scopes below and the routine's headings are two copies of one list. The suite compares them.
 
 Usage: review_plan.py --files FILE [--repo-routine PATH]
-                      [--security-review true|false] [--out plan.json]
+                      [--security-review true|false] [--security-paths GLOBS] [--labels JSON]
+                      [--out plan.json]
   FILE holds one changed path per line, as the pull request's files list names them. With
   GITHUB_OUTPUT set, `parts` (a JSON array, the matrix) and `skipped` (a JSON object) are written
   there as well.
@@ -22,6 +23,7 @@ Usage: review_plan.py --files FILE [--repo-routine PATH]
 from __future__ import annotations
 
 import argparse
+import fnmatch
 import json
 import os
 import posixpath
@@ -74,8 +76,30 @@ def in_code(path: str) -> bool:
 
 
 def in_security(path: str) -> bool:
-    """What `code` judges, less Java and Kotlin test sources: nothing ships or listens there."""
+    """What `code` judges, less Java and Kotlin test sources: nothing ships or listens there. The
+    scope of `security` where the caller names no paths of its own."""
     return in_code(path) and "/src/test/" not in "/" + path
+
+
+# A person's request for the security part on a pull request the paths would not have sent it.
+SECURITY_LABEL = "security-review"
+
+
+def security_answer(paths: list[str], globs: list[str], labels: list[str]) -> str:
+    """Why the security part does not run on these files, or an empty string where it does.
+
+    A glob is matched against the whole path, and `*` crosses directories: `core/crypto/*` is the
+    tree, not its first level. A narrower reading would leave a nested package out in silence.
+    """
+    if SECURITY_LABEL in labels:
+        return ""
+    if globs:
+        if any(fnmatch.fnmatchcase(p, g) for p in paths for g in globs):
+            return ""
+        return (f"no file matches the caller's `security-paths`, and the pull request does not "
+                f"carry `{SECURITY_LABEL}`")
+    applies, reason = SCOPES["security"]
+    return "" if any(applies(p) for p in paths) else reason
 
 
 # A bundle vendored whole at a pinned digest. Its content is the bundle repository's to judge, and a
@@ -95,7 +119,8 @@ SCOPES = {
 }
 
 
-def plan(files: list[str], repo_routine: str, security: bool = False) -> dict:
+def plan(files: list[str], repo_routine: str, security: bool = False,
+         security_paths: str = "", labels: list[str] | None = None) -> dict:
     """`{"parts": [...], "skipped": {part: reason}}`, every part in exactly one of the two."""
     paths = [f.strip().removeprefix("./") for f in files if f.strip()]
     vendored = [p for p in paths if p.startswith(VENDORED)]
@@ -111,6 +136,13 @@ def plan(files: list[str], repo_routine: str, security: bool = False) -> dict:
                 skipped[part] = "the repository passes no `repo-routine`"
         elif part == "security" and not security:
             skipped[part] = "the repository has not turned on `security-review`"
+        elif part == "security":
+            globs = [g.strip().removeprefix("./") for g in security_paths.splitlines() if g.strip()]
+            reason = security_answer(paths, globs, labels or [])
+            if reason:
+                skipped[part] = reason
+            else:
+                run.append(part)
         else:
             applies, reason = SCOPES[part]
             if any(applies(p) for p in paths):
@@ -128,10 +160,13 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--files", required=True)
     ap.add_argument("--repo-routine", default="")
     ap.add_argument("--security-review", default="false", choices=("true", "false"))
+    ap.add_argument("--security-paths", default="", help="globs, one per line")
+    ap.add_argument("--labels", default="[]", help="the pull request's labels, a JSON array")
     ap.add_argument("--out", default="")
     a = ap.parse_args(argv)
     with open(a.files, encoding="utf-8") as fh:
-        result = plan(fh.read().splitlines(), a.repo_routine, a.security_review == "true")
+        result = plan(fh.read().splitlines(), a.repo_routine, a.security_review == "true",
+                      a.security_paths, json.loads(a.labels or "[]"))
     text = json.dumps(result, indent=2) + "\n"
     if a.out:
         with open(a.out, "w", encoding="utf-8") as fh:

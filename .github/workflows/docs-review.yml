@@ -55,6 +55,18 @@ on:
         type: boolean
         default: false
         description: "Whether the routine's `security` part runs, in a review that runs as parts"
+      security-paths:
+        type: string
+        default: ""
+        description: "The security-sensitive paths of the calling repository, one glob per line"
+      security-blocking:
+        type: boolean
+        default: false
+        description: "Whether the security part's verdict counts; off, its findings are advisory"
+      security-model:
+        type: string
+        default: "opus"
+        description: "The model the security part runs on"
       mandatory-gates:
         type: string
         default: ""
@@ -96,6 +108,9 @@ jobs:
       repo-checks: ${{ inputs.repo-checks }}
       review-in-parts: ${{ inputs.review-in-parts }}
       security-review: ${{ inputs.security-review }}
+      security-paths: ${{ inputs.security-paths }}
+      security-blocking: ${{ inputs.security-blocking }}
+      security-model: ${{ inputs.security-model }}
       mandatory-gates: ${{ inputs.mandatory-gates }}
       capture: ${{ inputs.capture }}
     # Named rather than inherited: the repositories that call this file refuse `secrets: inherit`

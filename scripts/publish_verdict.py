@@ -743,7 +743,8 @@ def compose_comment(verdict: dict, args, unrun: list[str], source: str,
         columns = (["Part"] if by_part else []) + ["Tag", "Where", "Finding", "Fix"]
         out += ["| " + " | ".join(columns) + " |", "|" + ":--|" * len(columns)]
         for f in findings:
-            tag = plain(f.get("tag"))
+            tag = (f"{plain(f['advisory'])} (advisory)" if f.get("advisory")
+                   else plain(f.get("tag")))
             where = plain(f.get("location"))
             blocking = " **(blocking)**" if f.get("blocking") else ""
             part = f"| {plain(f.get('part'))} " if by_part else ""
@@ -764,6 +765,8 @@ def compose_comment(verdict: dict, args, unrun: list[str], source: str,
                 said = f"reviewed — **{plain(p.get('decision'))}**"
             else:
                 said = f"{plain(status)} — {plain(p.get('reason'))}"
+            if p.get("advisory"):
+                said += " (advisory: it decides nothing here)"
             out.append(f"- `{plain(p.get('part'))}`: {said}")
         out.append("")
         missing = missing_parts(verdict)
@@ -838,10 +841,13 @@ def missing_parts(verdict: dict) -> list[str]:
             if isinstance(p, dict) and p.get("status") == "missing"]
 
 
-def unavailable_parts(verdict: dict) -> list[str]:
-    """Advisory parts that were run and left no verdict (`review_plan.ADVISORY`)."""
+def unavailable_parts(verdict: dict, voting: bool = False) -> list[str]:
+    """Parts that were run and left no verdict, of those whose silence does not refuse the merge
+    (`review_plan.ADVISORY`). With `voting`, only the ones whose verdict would have counted: a part
+    that decides nothing cannot have raised a block, so its silence holds none."""
     return [str(p.get("part")) for p in verdict.get("parts") or []
-            if isinstance(p, dict) and p.get("status") == "unavailable"]
+            if isinstance(p, dict) and p.get("status") == "unavailable"
+            and not (voting and p.get("advisory"))]
 
 
 def blocking_findings(verdict: dict) -> list[str]:
@@ -1390,11 +1396,12 @@ def cmd_plan(args) -> int:
     # that raises it produced nothing would be a label asserting a review nobody made.
     incomplete = missing_parts(verdict)
     quiet = unavailable_parts(verdict)
-    if incomplete or quiet:
+    unheard = unavailable_parts(verdict, voting=True)
+    if incomplete or unheard:
         remove = []
-    # An advisory part's silence does not refuse a merge, and it does not clear a block either: the
+    # A part's silence may be one that does not refuse a merge, and it does not clear a block either: the
     # block may have been that part's. Only a run in which it reports, or a person, answers it.
-    held = bool(quiet) and previous == "BLOCKED" and human_review(args) is None
+    held = bool(unheard) and previous == "BLOCKED" and human_review(args) is None
     plan["standing"] = standing
     # Extends the routine's list, never replaces it. A caller naming its own gate meant to add
     # one; silently dropping the three the routine makes mandatory is the opposite of what a
@@ -1434,7 +1441,7 @@ def cmd_plan(args) -> int:
                           f"decision beside it says")
     elif held:
         plan["reason"] = (f"the previous review was BLOCKED and "
-                          + ", ".join(f"`{q}`" for q in quiet)
+                          + ", ".join(f"`{q}`" for q in unheard)
                           + " produced no verdict this time — silence does not clear a block")
     elif unrun:
         plan["reason"] = ("the verdict rests on a mandatory gate that did not run: "

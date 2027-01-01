@@ -1746,6 +1746,29 @@ def main() -> int:
                 comments=[by_bot(p["comment"], 2)])
         assert p["conclusion"] == "red", p
 
+    @case("an advisory part's finding is published, and colours and labels nothing")
+    def _(tmp):
+        told = finding(part="security")
+        for key in ("tag", "blocking"):
+            told.pop(key, None)
+        told["advisory"] = "HARD BLOCK"
+        v = verdict(findings=[told], parts=[
+            {"part": "pr", "status": "reviewed", "decision": "PASS"},
+            {"part": "security", "status": "reviewed", "decision": "BLOCKED", "advisory": True}])
+        p = run(root, tmp, verdict_doc=v)
+        assert p["conclusion"] == "green" and p["labels_add"] == [], p
+        assert "| security | HARD BLOCK (advisory) |" in p["comment"], p["comment"]
+        assert "**BLOCKED** (advisory: it decides nothing here)" in p["comment"], p["comment"]
+
+    @case("the silence of a part that does not vote holds no block")
+    def _(tmp):
+        v = quiet()
+        v["parts"][1]["advisory"] = True
+        p = run(root, tmp, verdict_doc=v, head_sha="b" * 40, current="hard-block",
+                comments=[by_bot(marker_line("BLOCKED", sha="a" * 40), 2)])
+        assert p["conclusion"] == "green" and p["labels_remove"] == ["hard-block"], p
+        assert "`security` produced no verdict" in p["reason"], p["reason"]
+
     @case("the block is answered by the part reporting, or by a person")
     def _(tmp):
         before = [by_bot(marker_line("BLOCKED", sha="a" * 40), 2)]

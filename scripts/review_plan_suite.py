@@ -167,6 +167,34 @@ def _():
         assert "security" in rp.plan([f], "", security=True)["parts"], f
 
 
+@case("`security-paths` decides where `security` runs, and the label overrides it")
+def _():
+    def sec(files, paths, labels=()):
+        got = rp.plan(files, "", True, paths, list(labels))
+        return "security" in got["parts"], got["skipped"].get("security", "")
+    globs = "core/*/crypto/*\n\n  ./*/security/*  \n"
+    assert sec(["core/src/main/java/eu/crypto/tls/Engine.java"], globs)[0], "`*` crosses directories"
+    assert sec(["community/security/Jwt.java"], globs)[0]
+    # A named path is the caller's decision, so a test or a page under it counts.
+    assert sec(["docs/security/model.md"], globs)[0]
+    ran, why = sec(["core/src/main/java/eu/flow/Flow.java", "pom.xml"], globs)
+    assert not ran and "security-paths" in why, why
+    assert sec(["README.md"], globs, ["security-review"])[0]
+    assert sec(["README.md"], "", ["security-review"])[0]
+    assert not sec(["README.md"], globs, ["needs-review", "security"])[0]
+    # Blank lines name no path, so the default scope stands.
+    assert sec(["a.py"], "\n  \n")[0] and not sec(["README.md"], "\n  \n")[0]
+    # The label asks for the part where the repository runs it; it does not turn it on.
+    off = rp.plan(["a.py"], "", False, globs, ["security-review"])
+    assert "security" not in off["parts"], off
+
+
+@case("the label the plan reads is in the taxonomy")
+def _():
+    with open(os.path.join(ROOT, "labels.yml"), encoding="utf-8") as fh:
+        assert f'name: "{rp.SECURITY_LABEL}"' in fh.read()
+
+
 @case("only `security` is advisory: every other part's silence still refuses the merge")
 def _():
     assert rp.ADVISORY == {"security"}, rp.ADVISORY
@@ -179,7 +207,10 @@ def _():
         with open(files, "w", encoding="utf-8") as fh:
             fh.write("a.py\n")
         for extra, expected in (([], False), (["--security-review", "false"], False),
-                                (["--security-review", "true"], True)):
+                                (["--security-review", "true"], True),
+                                (["--security-review", "true", "--security-paths", "x/*"], False),
+                                (["--security-review", "true", "--security-paths", "x/*",
+                                  "--labels", '["security-review"]'], True)):
             env = {k: v for k, v in os.environ.items() if k != "GITHUB_OUTPUT"}
             out = subprocess.run([sys.executable, os.path.join(HERE, "review_plan.py"), "--files",
                                   files, *extra], check=True, capture_output=True, text=True,

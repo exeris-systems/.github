@@ -15,13 +15,19 @@ the same role and the same schema:
   `review_plan.ADVISORY` is `unavailable` where another would be `missing`: the comment names it,
   and its silence alone does not make the aggregate incomplete.
 
+A part named by `--advise` speaks without voting. Its findings are published, each carrying the
+severity it was given in `advisory` instead of `tag`, so none blocks and none moves a label, and
+its decision does not enter the aggregate's. That is how a part runs until its false-positive rate
+is known.
+
 A part the plan ran and that left no verdict satisfying the schema is `missing`, never dropped,
 and so is a part the plan does not name at all. The
 aggregate still carries every finding the other parts reported, and the publication is what refuses
 to pass a check on an incomplete one. With no part reviewed there is nothing to compose, and no
 verdict is written.
 
-Usage: review_aggregate.py --plan plan.json --schema SCHEMA --log PART=PATH [--log …] --out FILE
+Usage: review_aggregate.py --plan plan.json --schema SCHEMA --log PART=PATH [--log …]
+                           [--advise PART] --out FILE
   With GITHUB_OUTPUT set, `written` (true/false) and `missing` (comma-separated parts) are written
   there as well.
 """
@@ -105,8 +111,16 @@ def merge_checks(verdicts: list[dict]) -> list[dict]:
     return list(merged.values())
 
 
-def aggregate(plan: dict, logs: dict[str, str], validate) -> dict | None:
-    """The composed verdict, or None when no part produced one to compose."""
+def advised(finding: dict) -> dict:
+    """A finding that informs and decides nothing: its severity moves to `advisory`."""
+    out = {k: v for k, v in finding.items() if k not in ("tag", "blocking")}
+    out["advisory"] = finding.get("tag") or "untagged"
+    return out
+
+
+def aggregate(plan: dict, logs: dict[str, str], validate,
+              advise: frozenset[str] = frozenset()) -> dict | None:
+    """The composed verdict, or None when no part that votes produced one to compose."""
     reviewed: list[tuple[str, dict]] = []
     parts: list[dict] = []
     for part in PARTS:
@@ -122,17 +136,21 @@ def aggregate(plan: dict, logs: dict[str, str], validate) -> dict | None:
         verdict, why = part_verdict(part, logs.get(part), validate)
         if verdict is None:
             parts.append({"part": part, "reason": why,
-                          "status": "unavailable" if part in ADVISORY else "missing"})
+                          "status": "unavailable" if part in ADVISORY else "missing",
+                          **({"advisory": True} if part in advise else {})})
             continue
         reviewed.append((part, verdict))
-        parts.append({"part": part, "status": "reviewed", "decision": verdict["decision"]})
-    if not reviewed:
+        parts.append({"part": part, "status": "reviewed", "decision": verdict["decision"],
+                      **({"advisory": True} if part in advise else {})})
+    voting = [(p, v) for p, v in reviewed if p not in advise]
+    if not voting:
         return None
 
-    decision = max((v["decision"] for _, v in reviewed), key=SEVERITY.__getitem__)
+    decision = max((v["decision"] for _, v in voting), key=SEVERITY.__getitem__)
     scope = next((v["scope_class"] for p, v in reviewed if p == "pr"),
                  reviewed[0][1]["scope_class"])
-    findings = [dict(f, part=p) for p, v in reviewed for f in v.get("findings") or []]
+    findings = [dict(advised(f) if p in advise else f, part=p)
+                for p, v in reviewed for f in v.get("findings") or []]
     suggestions: list[str] = []
     for _, v in reviewed:
         suggestions += [s for s in v.get("suggestions") or [] if s not in suggestions]
@@ -157,6 +175,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--plan", required=True)
     ap.add_argument("--schema", required=True)
     ap.add_argument("--log", action="append", default=[], metavar="PART=PATH")
+    ap.add_argument("--advise", action="append", default=[], choices=sorted(ADVISORY),
+                    help="a part whose findings are published and decide nothing")
     ap.add_argument("--out", required=True)
     a = ap.parse_args(argv)
     with open(a.plan, encoding="utf-8") as fh:
@@ -168,7 +188,8 @@ def main(argv: list[str] | None = None) -> int:
             ap.error(f"--log takes PART=PATH with PART one of {', '.join(PARTS)}, not {item!r}")
         logs[part] = path
 
-    verdict = aggregate(plan, logs, lambda doc: schema_errors(doc, a.schema))
+    verdict = aggregate(plan, logs, lambda doc: schema_errors(doc, a.schema),
+                        frozenset(a.advise))
     if verdict is not None:
         errors = schema_errors(verdict, a.schema)
         if errors:

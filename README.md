@@ -231,12 +231,18 @@ docs/adr/ADR-087.link.md           link stub for the ADR this enforcement implem
    part. A part that produces nothing makes the check red. With capture on, each part's run is its
    own run record.
 
-   **The security part is an opt-in inside that one.** `security-review: true` adds a run that
-   judges what the diff does to a trust boundary, a resource limit, native memory, a credential or
-   the build. Its findings count like any other part's. Its silence does not: a model provider may
-   stop security analysis, so a run with no verdict is published as `unavailable` and leaves the
-   colour to the other parts. A block is the exception — after a BLOCKED review, only a verdict
-   from that part or a person's review turns the check green.
+   **The security part is an opt-in inside that one.** `security-review: true` adds a run that reads
+   the diff as an attacker would, on the model `security-model` names. It runs where the diff
+   touches `security-paths`, or where the pull request carries the `security-review` label; adding
+   that label starts nothing by itself, `needs-review` does.
+
+   It is **advisory**: its findings are published with the severity they were given and decide
+   nothing — not the check, not a label. `security-blocking: true` makes its verdict count. That
+   follows a measured false-positive rate over at least 20 pull requests the part reviewed, read
+   from what `judge-review.yml` records per finding. Until then, and after, a run with no verdict is
+   published as `unavailable` and does not refuse the merge, because a model provider may stop
+   security analysis. Once the part votes, its silence does not clear a BLOCKED review either: only
+   its verdict or a person's review does.
 5a. **Capture is the second opt-in, and a separate decision.** `capture: true` adds a third job:
    the runner's execution log is committed to the streams repository as content, one run record is
    assembled from what the producing job exported about the run, and the row is committed straight

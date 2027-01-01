@@ -141,7 +141,58 @@ def _():
     assert status(agg)["pr"] == "missing", agg["parts"]
 
 
-@case("a `security` verdict counts like any other part's")
+SECURITY_PLAN = {"parts": ["pr", "security"],
+                 "skipped": {p: "nothing for it in the diff" for p in ra.PARTS
+                             if p not in ("pr", "security")}}
+ADVISE = frozenset({"security"})
+
+
+@case("an advised part speaks without voting: no block, no tag, its severity kept")
+def _():
+    agg = ra.aggregate(SECURITY_PLAN, {
+        "pr": log("u-pr", verdict("pr", "CONDITIONAL", [finding("a vague result")])),
+        "security": log("u-sec", verdict("security", "BLOCKED", [
+            finding("a bound no longer applies", "HARD BLOCK")]))}, validate, ADVISE)
+    assert agg["decision"] == "CONDITIONAL", agg["decision"]
+    told = [f for f in agg["findings"] if f["part"] == "security"]
+    assert len(told) == 1 and told[0]["advisory"] == "HARD BLOCK", told
+    assert "tag" not in told[0] and "blocking" not in told[0], told
+    assert [f.get("tag") for f in agg["findings"] if f["part"] == "pr"] == ["STYLE"], agg
+    entry = [p for p in agg["parts"] if p["part"] == "security"][0]
+    assert entry["advisory"] is True and entry["decision"] == "BLOCKED", entry
+    assert validate(agg) == [], validate(agg)
+    untagged = ra.advised({"what": "x", "why": "y", "fix": "z"})
+    assert untagged["advisory"] == "untagged", untagged
+
+
+@case("an advised part's silence says it is advisory, and alone it composes no verdict")
+def _():
+    agg = ra.aggregate(SECURITY_PLAN, {"pr": log("v-pr", verdict("pr"))}, validate, ADVISE)
+    entry = [p for p in agg["parts"] if p["part"] == "security"][0]
+    assert entry["status"] == "unavailable" and entry["advisory"] is True, entry
+    assert validate(agg) == [], validate(agg)
+    # Nothing that votes reported, so there is no decision to publish.
+    assert ra.aggregate(SECURITY_PLAN, {"security": log("v-sec", verdict("security"))},
+                        validate, ADVISE) is None
+
+
+@case("the command line advises what it is told to, and refuses a part that may not be")
+def _():
+    plan, out = os.path.join(TMP, "w-plan.json"), os.path.join(TMP, "w-out.json")
+    with open(plan, "w", encoding="utf-8") as fh:
+        json.dump(SECURITY_PLAN, fh)
+    base = [sys.executable, os.path.join(HERE, "review_aggregate.py"), "--plan", plan, "--schema",
+            SCHEMA, "--out", out, "--log", "pr=" + log("w-pr", verdict("pr")), "--log",
+            "security=" + log("w-sec", verdict("security", "BLOCKED", [
+                finding("a bound no longer applies", "HARD BLOCK")]))]
+    for extra, decision in ((["--advise", "security"], "PASS"), ([], "BLOCKED")):
+        subprocess.run(base + extra, check=True, capture_output=True)
+        with open(out, encoding="utf-8") as fh:
+            assert json.load(fh)["decision"] == decision, extra
+    assert subprocess.run(base + ["--advise", "code"], capture_output=True).returncode != 0
+
+
+@case("a `security` verdict that votes counts like any other part's")
 def _():
     plan = {"parts": ["pr", "security"],
             "skipped": {p: "nothing for it in the diff" for p in ra.PARTS

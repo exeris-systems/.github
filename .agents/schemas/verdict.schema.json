@@ -70,6 +70,10 @@
               "reason": {
                 "type": "string",
                 "minLength": 3
+              },
+              "advisory": {
+                "description": "The part's findings are published and decide nothing: neither its decision nor its silence enters the aggregate's.",
+                "const": true
               }
             },
             "unevaluatedProperties": false
@@ -91,6 +95,19 @@
                       "DOC DEBT",
                       "TCK DEBT",
                       "STYLE"
+                    ]
+                  },
+                  "advisory": {
+                    "description": "The severity the run gave a finding of an advisory part, on a verdict aggregated from parts. It stands in place of `tag`, so the finding blocks nothing and maps to no label. `untagged` where the run gave none.",
+                    "enum": [
+                      "HARD BLOCK",
+                      "CONTRACT",
+                      "CATEGORY-B",
+                      "CROSS-REPO",
+                      "DOC DEBT",
+                      "TCK DEBT",
+                      "STYLE",
+                      "untagged"
                     ]
                   },
                   "part": {
