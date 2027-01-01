@@ -164,6 +164,8 @@ jobs:
         python3 scripts/review_inputs_check.py --root .;
         python3 scripts/review_inputs_check_suite.py;
         python3 scripts/redact_secrets_suite.py;
+        python3 scripts/action_pin_check_suite.py;
+        python3 scripts/injection_canary_suite.py;
         python3 scripts/generated_paths_suite.py;
         python3 scripts/label_map_check.py;
         python3 scripts/labels_sync_suite.py;
@@ -218,8 +220,8 @@ jobs:
     if: ${{ github.event.action != 'closed' }}
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with: { python-version: "3.14" }
       - run: pip install --quiet pyyaml
       - run: python scripts/caller_permissions_check.py
@@ -241,8 +243,8 @@ jobs:
     if: ${{ github.event.action != 'closed' }}
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with: { python-version: "3.14" }
       - run: pip install --quiet pyyaml
       - name: The vendored bundle is the one docs-lint fetches
@@ -287,6 +289,9 @@ jobs:
           python scripts/review_plan_suite.py
           python scripts/review_aggregate_suite.py
           python scripts/redact_secrets_suite.py
+          pip install --quiet pyyaml
+          python scripts/injection_canary_suite.py
+          python scripts/action_pin_check_suite.py
       # The mapping between GitHub's gate vocabulary and the verdict's. They are two files apart
       # and neither knows the other changed; the tell is a refused verdict, which reads as the
       # runner emitting nonsense rather than as this repository drifting from its own schema.
@@ -389,7 +394,7 @@ jobs:
       # `repo-checks` clones it for the same reason, and the two run the same cases.
       - name: The row contract and its derivations
         if: ${{ !cancelled() }}
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { repository: exeris-systems/exeris-ai-execution, ref: main, path: execution }
       - name: The capture step's rules, one case per way a row is refused
         if: ${{ !cancelled() }}

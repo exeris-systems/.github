@@ -121,8 +121,8 @@ def _(tmp):
 @case("a fix made to review.yml's `verdict` and not to publish-verdict.yml's is refused, step named")
 def _(tmp):
     copy(tmp)
-    edit(tmp, WF + "review.yml", "      - uses: actions/setup-python@v7\n        with: { python-version: \"3.14\" }\n      - run: pip install --quiet pyyaml jsonschema referencing\n",
-         "      - uses: actions/setup-python@v7\n        with: { python-version: \"3.14\" }\n      - run: pip install --quiet pyyaml jsonschema referencing==0.1\n")
+    edit(tmp, WF + "review.yml", "        with: { python-version: \"3.14\" }\n      - run: pip install --quiet pyyaml jsonschema referencing\n",
+         "        with: { python-version: \"3.14\" }\n      - run: pip install --quiet pyyaml jsonschema referencing==0.1\n")
     refused(tmp, "differs from publish-verdict.yml's")
 
 

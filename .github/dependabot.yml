@@ -1,0 +1,16 @@
+# The actions these workflows run are named by commit (`scripts/action_pin_check.py`), and a commit
+# nobody moves is a version nobody updates. One pull request a week carries every bump: a change to
+# `review.yml` cannot be read by the review it enters through, so each of these costs a person's
+# review, and one is the number worth spending.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: ci
+      include: scope
+    groups:
+      actions:
+        patterns: ["*"]

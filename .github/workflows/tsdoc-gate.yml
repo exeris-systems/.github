@@ -30,7 +30,7 @@ jobs:
     runs-on: ubuntu-latest
     defaults: { run: { working-directory: "${{ inputs.package-dir }}" } }
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           # `diff` needs the merge base; `package` never looks at history.
           # Quoted, and see javadoc-gate.yml's copy of this line: `0` is falsy, so the unquoted
@@ -40,9 +40,9 @@ jobs:
       # Beside the package, not at the repository root: the fragment is imported by a relative path
       # from `eslint.config.*`, and a package that does not sit at the root would otherwise have to
       # write a different path in CI than it writes locally.
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { repository: exeris-systems/.github, path: "${{ inputs.package-dir }}/.guardrails" }
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "${{ inputs.node-version }}"
           cache: npm
