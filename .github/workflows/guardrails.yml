@@ -163,6 +163,7 @@ jobs:
         python3 scripts/artifact_guard_check.py --root .;
         python3 scripts/review_inputs_check.py --root .;
         python3 scripts/review_inputs_check_suite.py;
+        python3 scripts/redact_secrets_suite.py;
         python3 scripts/generated_paths_suite.py;
         python3 scripts/label_map_check.py;
         python3 scripts/labels_sync_suite.py;
@@ -285,6 +286,7 @@ jobs:
           pip install --quiet jsonschema referencing
           python scripts/review_plan_suite.py
           python scripts/review_aggregate_suite.py
+          python scripts/redact_secrets_suite.py
       # The mapping between GitHub's gate vocabulary and the verdict's. They are two files apart
       # and neither knows the other changed; the tell is a refused verdict, which reads as the
       # runner emitting nonsense rather than as this repository drifting from its own schema.

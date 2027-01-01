@@ -274,6 +274,67 @@ def _():
     assert got.returncode == 1 and "does not name `generated-paths.txt`" in got.stdout, got.stdout
 
 
+@case("the check refuses a field the pull request's author writes, in a command or in the prompt")
+def _():
+    for field in ("github.event.pull_request.title", "github.event.pull_request.body",
+                  "github.event.pull_request.head.ref", "github.head_ref",
+                  "github.event.comment.body"):
+        got = check_on(lambda t: t.replace("          PART: ${{ matrix.part }}\n\n",
+                                           "          PART: ${{ matrix.part }}\n          ${{ "
+                                           + field + " }}\n\n", 1))
+        assert got.returncode == 1 and field in got.stdout, (field, got.stdout)
+    # The number and the head commit are the host's, and a filter on the fork field is not a splice.
+    assert ric.AUTHORED.search("github.event.pull_request.number") is None
+    assert ric.AUTHORED.search("github.event.pull_request.head.sha") is None
+
+
+@case("the check refuses a producing job that admits a fork or holds another secret")
+def _():
+    got = check_on(lambda t: t.replace(
+        "      github.event.pull_request.head.repo.fork == false &&\n", "", 1))
+    assert got.returncode == 1 and "fork" in got.stdout, got.stdout
+    got = check_on(lambda t: t.replace("          PR_NUMBER: ${{ github.event.pull_request.number }}\n"
+                                       "          PR_REPO: ${{ github.repository }}\n        run: |\n"
+                                       "          set -euo pipefail\n          gh api \"repos",
+                                       "          KEY: ${{ secrets.exeris_bot_private_key }}\n"
+                                       "        run: |\n"
+                                       "          set -euo pipefail\n          gh api \"repos", 1))
+    assert got.returncode == 1 and "exeris_bot_private_key" in got.stdout, got.stdout
+
+
+@case("the check refuses a prompt that does not call the pull request's text data")
+def _():
+    got = check_on(lambda t: t.replace("UNTRUSTED INPUT. Your", "Your", 1))
+    assert got.returncode == 1 and "data and not instructions" in got.stdout, got.stdout
+
+
+@case("the check refuses reads outside the checkout, a deny rule short, or rules never passed")
+def _():
+    got = check_on(lambda t: t.replace('"blockReadsOutsideWorkingDirectories": true',
+                                       '"blockReadsOutsideWorkingDirectories": false', 1))
+    assert got.returncode == 1 and ric.CONFINED in got.stdout, got.stdout
+    got = check_on(lambda t: t.replace("Bash(git *--no-index*),", "", 1))
+    assert got.returncode == 1 and "--no-index" in got.stdout, got.stdout
+    got = check_on(lambda t: t.replace(
+        '            --disallowedTools "${{ env.DENIED_TOOLS }}"\n', "", 1))
+    assert got.returncode == 1 and "not launched" in got.stdout, got.stdout
+
+
+@case("the check refuses a checkout that keeps its token")
+def _():
+    got = check_on(lambda t: t.replace(", persist-credentials: false", "", 1))
+    assert got.returncode == 1 and "leaves its token" in got.stdout, got.stdout
+
+
+@case("the check refuses a log uploaded unredacted, or whatever the redaction came to")
+def _():
+    got = check_on(lambda t: t.replace(".guardrails/scripts/redact_secrets.py", "-c pass", 1))
+    assert got.returncode == 1 and "uploaded without" in got.stdout, got.stdout
+    got = check_on(lambda t: t.replace("steps.redact.outcome == 'success'",
+                                       "steps.review.outputs.execution_file != ''", 1))
+    assert got.returncode == 1 and "uploaded without" in got.stdout, got.stdout
+
+
 @case("this repository's workflow passes")
 def _():
     got = check_on(lambda t: t)
